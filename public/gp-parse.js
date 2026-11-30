@@ -38,6 +38,7 @@
     merek: (c) => c === "manufacturer code" || c === "manufacture code" || c === "merek" || c === "brand",
     satuan: (c) => c === "base unit of measure" || c === "satuan" || c === "uom",
     blocked: (c) => c === "blocked",
+    unit_cost: (c) => c === "unit cost",
   };
   const LEDGER_COLS = {
     no: (c) => c === "row labels" || c === "item no." || c === "item no" || c === "no. item" || c === "no." || c === "no",
@@ -67,6 +68,7 @@
         merek: opt.merek != null ? String(row[opt.merek] ?? "").trim() : "",
         satuan: opt.satuan != null ? String(row[opt.satuan] ?? "").trim() : "",
       };
+      if (opt.unit_cost != null) it.unit_cost = num(row[opt.unit_cost]);
       it.kat_berat = guessKatBerat(it);
       out.push(it);
     }
@@ -75,6 +77,7 @@
 
   function parseLedger(rows, head) {
     const agg = new Map();
+    const avgCol = (rows[head.row] || []).map(norm).findIndex((c) => /average of cost amount per unit|cost amount per unit|harga rata/.test(c || ""));
     for (let r = head.row + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       const no = String(row[head.idx.no] ?? "").trim();
@@ -82,9 +85,11 @@
       const a = agg.get(no) || { no, qty: 0, nilai: 0 };
       a.qty += num(row[head.idx.qty]);
       a.nilai += num(row[head.idx.nilai]);
+      if (avgCol >= 0) a.avg = Math.max(a.avg || 0, num(row[avgCol]));
       agg.set(no, a);
     }
-    return [...agg.values()].map((a) => ({ no: a.no, qty: Math.round(a.qty * 1e4) / 1e4, nilai: Math.round(a.nilai * 100) / 100 }));
+    return [...agg.values()].map((a) => ({ no: a.no, qty: Math.round(a.qty * 1e4) / 1e4, nilai: Math.round(a.nilai * 100) / 100,
+      ...(a.avg > 1 ? { avg: Math.round(a.avg * 100) / 100 } : {}) }));
   }
 
   // Tanggal data dari nama sheet / file, mis. "24 November 2026" atau "Upd 24 nov 2026"
