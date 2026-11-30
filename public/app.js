@@ -222,6 +222,7 @@
     });
 
     $$("[data-logout]").forEach((b) => b.addEventListener("click", async () => {
+      await sb.rpc("gp_kunci_hpp"); // kunci HPP GP Calculation sebelum keluar (abaikan bila gagal)
       await sb.auth.signOut();
       state.rows = [];
       document.dispatchEvent(new CustomEvent("wm:logout"));
@@ -1048,7 +1049,8 @@
     const st = { pending: "b-orange", approved: "b-green", rejected: "b-gray" };
     const stLabel = { pending: "Menunggu", approved: "Disetujui", rejected: "Ditolak" };
     $("#usersTable").innerHTML = `
-      <thead><tr><th>Nama</th><th>Email / Username</th><th>Telepon</th><th>Daftar</th><th>Status</th><th>Peran</th><th>Aksi</th></tr></thead>
+      <thead><tr><th>Nama</th><th>Email / Username</th><th>Telepon</th><th>Daftar</th><th>Status</th><th>Peran</th><th>Aksi</th>
+        <th title="Kode GP (mis. HS) · peran di GP Calculation · boleh melihat HPP">GP Calculation <span class="hint">kode · peran · HPP</span></th></tr></thead>
       <tbody>${data.map((u) => {
         const self = u.id === me.id;
         const btns = [];
@@ -1065,12 +1067,22 @@
           <td><span class="badge ${st[u.status]}">${stLabel[u.status]}</span></td>
           <td>${u.role === "admin" ? "Admin" : "User"}</td>
           <td><div class="acts">${btns.join("") || dash}</div></td>
+          <td>${u.status !== "approved" ? `<span class="muted">setelah disetujui</span>` : `<div class="gp-user">
+            <input data-gpk="${u.id}" value="${esc(u.gp_kode || "")}" maxlength="5" placeholder="kode" aria-label="Kode GP" />
+            <select data-gpp="${u.id}" aria-label="Peran GP">
+              <option value="">${u.role === "admin" ? "Admin = Tim Admin" : "– tanpa akses –"}</option>
+              <option value="pembuat" ${u.gp_peran === "pembuat" ? "selected" : ""}>Pembuat</option>
+              <option value="tim_admin" ${u.gp_peran === "tim_admin" ? "selected" : ""}>Tim Admin</option>
+            </select>
+            <label class="check" title="Boleh melihat HPP setelah memasukkan password HPP"><input type="checkbox" data-gph="${u.id}" ${u.gp_lihat_hpp || u.gp_peran === "tim_admin" || u.role === "admin" ? "checked" : ""} ${u.gp_peran === "tim_admin" || u.role === "admin" ? "disabled" : ""} /> HPP</label>
+            <button class="btn light" data-u="${u.id}" data-do="gp">Simpan</button></div>`}</td>
         </tr>`;
       }).join("")}</tbody>`;
   }
 
   async function onUserAction(e) {
     const b = e.target.closest("[data-do]"); if (!b) return;
+    if (b.dataset.do === "gp") return saveGpUser(b);
     if (b.dataset.do === "reject" && !confirm("Tolak akun ini? Pemilik akun tidak bisa masuk ke dashboard.")) return;
     b.disabled = true;
     const { error } = await sb.rpc("admin_set_user", { p_id: b.dataset.u, p_action: b.dataset.do });
@@ -1078,6 +1090,26 @@
     toast({ approve: "Akun disetujui. User sudah bisa Sign in.", reject: "Akun ditolak.", admin: "Akun dijadikan admin.", user: "Akun dijadikan user." }[b.dataset.do]);
     openUsers();
     refreshPendingCount();
+  }
+
+  // Peran GP Calculation per akun: kode (HS/ADV/MRP), Pembuat / Tim Admin, boleh lihat HPP
+  async function saveGpUser(b) {
+    const id = b.dataset.u;
+    const kode = $(`[data-gpk="${id}"]`).value.trim().toUpperCase();
+    const peran = $(`[data-gpp="${id}"]`).value;
+    const lihat = $(`[data-gph="${id}"]`).checked;
+    if (kode && !/^[A-Z]{2,5}$/.test(kode)) return toast("Kode GP 2–5 huruf, mis. HS, ADV, MRP.", "err");
+    b.disabled = true;
+    const { error } = await sb.rpc("gp_set_user", { p_id: id, p_kode: kode || null, p_peran: peran || null, p_lihat_hpp: lihat });
+    b.disabled = false;
+    if (error) return toast(`Gagal: ${authError(error)}`, "err");
+    toast(`Peran GP tersimpan${kode ? ` (${kode})` : ""}.`);
+    if (id === me.id) {
+      const { data } = await sb.from("profiles").select("*").eq("id", id).maybeSingle();
+      if (data) Object.assign(me, data);
+      document.dispatchEvent(new CustomEvent("wm:profile", { detail: me }));
+    }
+    openUsers();
   }
 
   // ---------- CSV ----------
