@@ -110,6 +110,7 @@ Pengganti file *Form GP Call*. Alur: **Draft** (pembuat) → **Diajukan** → **
 dan perlu dicetak, ditandatangani, serta diserahkan ulang. **Batal** tetap tercatat; nomor tidak dipakai ulang.
 - **Peran** (✅ Approve Akun → kolom *GP Calculation*): kode GP (HS/ADV/MRP), *Pembuat* atau *Tim Admin*, dan izin **HPP**.
   Admin WM Admin otomatis Tim Admin. Tab GP hanya tampil untuk admin dan akun yang diberi peran GP.
+- **Admin / Tim Admin** bisa membuat GP untuk PIC lain (pilihan *Dibuat untuk (PIC)*; nomor mengikuti kode PIC, PIC tetap tercatat sebagai pembuat) dan mengedit semua GP.
 - **Nomor otomatis** `GP-<KODE>-<TAHUN>-<NNN>` per pembuat per tahun (`gp_counter`, fungsi `gp_simpan`); 2026 lanjut dari HS 107, ADV 016, MRP 018.
 - **Password HPP**: HPP (`gp_item_hpp`, `gp_line_hpp`, `gp_versi`) hanya terbaca lewat RLS `gp_hpp_terbuka()`, yaitu akun berizin HPP yang sudah
   memasukkan password HPP (berlaku 8 jam, bisa diubah; 5x salah = dikunci 15 menit; terkunci lagi saat Keluar). Password dibuat/diganti admin

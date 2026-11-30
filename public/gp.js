@@ -31,7 +31,7 @@
   const st = {
     loaded: false, loading: false,
     akses: null, boleh: false, passwordAda: false, terbuka: null, terkunci: null,
-    cfg: null, items: [], itemMap: new Map(), hpp: new Map(),
+    cfg: null, kodes: [], items: [], itemMap: new Map(), hpp: new Map(),
     headers: [], lines: [], lineHpp: new Map(),
     q: "", by: "", status: "", view: "aktif", kpi: "",
   };
@@ -181,6 +181,8 @@
         fetchAll("gp_line", "id,gp_id,urut,item_no,search_desc,deskripsi,qty,harga_jual,kat_berat,note", "id"),
       ]);
       st.cfg = cfg;
+      st.kodes = [];
+      if (isTim()) { const r = await sb.rpc("gp_daftar_kode"); st.kodes = r.data || []; }
       st.items = items;
       st.itemMap = new Map(items.map((i) => [i.no, i]));
       st.headers = headers;
@@ -321,7 +323,7 @@
       const d = daysSince(lt + "T00:00:00");
       parts.push(`<span class="gp-chip ${d > 14 ? "warn" : ""}">Stok &amp; HPP per ${fmtDate(lt)}${d > 14 ? ` · ${d} hari lalu, perlu diperbarui` : ""}</span>`);
     }
-    if (st.akses === "pembuat" && !me()?.gp_kode) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. Minta admin mengisinya di Approve Akun.</span>`);
+    if (!me()?.gp_kode && !isTim()) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di ✅ Approve Akun → kolom GP Calculation." : "Minta admin mengisinya di Approve Akun."}</span>`);
     $("#gpBanner").innerHTML = parts.join("");
   }
 
@@ -383,7 +385,7 @@
   function applyActions() {
     $$("[data-tim]", actions).forEach((b) => (b.hidden = !isTim()));
     $$("[data-admin]", actions).forEach((b) => (b.hidden = !isAdmin()));
-    $('[data-gact="new"]', actions).hidden = !st.akses || !me()?.gp_kode;
+    $('[data-gact="new"]', actions).hidden = !st.akses;
     $('[data-gact="ongkir"]', actions).hidden = !st.akses;
     $('[data-gact="xlsx"]', actions).hidden = !st.akses;
   }
@@ -403,7 +405,7 @@
     }) : [];
     F = {
       id: h?.id || null,
-      h: h ? { ...h } : { status: "Draft", kode: me()?.gp_kode, dibuat_oleh: me()?.id, dibuat_nama: me()?.nama, revisi: 0, moda: "laut", berat_volume: true, asuransi: null, tujuan: "",
+      h: h ? { ...h } : { status: "Draft", kode: me()?.gp_kode || st.kodes[0]?.kode, dibuat_oleh: me()?.id, dibuat_nama: me()?.nama, revisi: 0, moda: "laut", berat_volume: true, asuransi: null, tujuan: "",
         biaya_insentif: 0, biaya_instalasi: 0, biaya_lain: 0 },
       lines,
       logs: [],
@@ -436,7 +438,7 @@
     if (!F) return false;
     const s = F.h.status;
     if (s === "Batal") return false;
-    if (!F.id) return !!me()?.gp_kode;
+    if (!F.id) return isTim() || !!me()?.gp_kode;
     if (isTim()) return true;
     return F.h.dibuat_oleh === me()?.id && s === "Draft";
   };
@@ -463,7 +465,7 @@
     const dis = ed ? "" : "disabled";
     const v = (k) => esc(h[k] ?? "");
     const statusBadge = `<span class="badge ${STATUS[h.status] || "b-gray"}">${esc(h.status)}</span>`;
-    const title = F.id ? `GP ${esc(noGp(h))}` : `GP baru <span class="hint">nomor ${esc(`GP-${h.kode || "?"}-${new Date().getFullYear()}-…`)} terbit saat disimpan</span>`;
+    const title = F.id ? `GP ${esc(noGp(h))}` : `GP baru <span class="hint" id="gpfNoHint">nomor ${esc(`GP-${h.kode || "?"}-${new Date().getFullYear()}-…`)} terbit saat disimpan</span>`;
     let banner = "";
     if (st.boleh && !see) banner = `<div class="gp-fbanner lock">🔒 HPP terkunci. Buka HPP untuk melihat &amp; mengisi HPP${ed ? " dan menyimpan GP" : ""}. <button type="button" class="btn primary sm" data-fact="buka">Buka HPP</button></div>`;
     else if (!st.boleh) banner = `<div class="gp-fbanner lock">🔒 Kolom HPP estimate &amp; laba kotor diisi Tim Admin setelah GP diajukan.</div>`;
@@ -472,10 +474,13 @@
 
     $("#gpForm").innerHTML = `
       <header class="modal-head gp-fhead"><h2>${title}</h2>${F.id ? statusBadge : ""}
-        <span class="hint">${F.id ? `Dibuat ${esc(h.dibuat_nama || h.kode)} · ${fmtDateTime(h.created_at)}${h.diproses_nama ? ` · diproses ${esc(h.diproses_nama)}` : ""}` : `Pembuat: ${esc(me()?.nama || "")}`}</span>
+        <span class="hint">${F.id ? `Dibuat ${esc(h.dibuat_nama || h.kode)} · ${fmtDateTime(h.created_at)}${h.diproses_nama ? ` · diproses ${esc(h.diproses_nama)}` : ""}` : (isTim() ? `Diisi oleh ${esc(me()?.nama || "")}` : `Pembuat: ${esc(me()?.nama || "")}`)}</span>
         <button type="button" class="close" data-gclose aria-label="Tutup">✕</button></header>
       ${banner}
       <div class="form-grid gp-hgrid">
+        ${!F.id && isTim() ? `<label class="span2">Dibuat untuk (PIC) <span class="hint">nomor GP mengikuti kode PIC</span><select name="kode">${
+          [...new Map([...(me()?.gp_kode ? [{ kode: me().gp_kode, nama: `${me().nama} (saya)` }] : []), ...st.kodes].map((k) => [k.kode, k])).values()]
+            .map((k) => `<option value="${esc(k.kode)}"${k.kode === h.kode ? " selected" : ""}>${esc(k.kode)} · ${esc(k.nama)}</option>`).join("")}</select></label>` : ""}
         <label class="span2">Name Customer<input name="customer" value="${v("customer")}" ${dis} list="gpDlCust" autocomplete="off" /></label>
         <label>Project Code<input name="project_code" value="${v("project_code")}" ${dis} /></label>
         <label>No PO / SPK<input name="no_po" value="${v("no_po")}" ${dis} /></label>
@@ -642,7 +647,7 @@
   // ---------- Event form ----------
   function readHeaderFields() {
     const f = $("#gpForm");
-    for (const k of ["customer", "project_code", "no_po", "deskripsi", "termin", "deadline", "sales", "bendera", "wapu", "kurs", "catatan"]) {
+    for (const k of ["kode", "customer", "project_code", "no_po", "deskripsi", "termin", "deadline", "sales", "bendera", "wapu", "kurs", "catatan"]) {
       const el = f.elements[k];
       if (el) F.h[k] = el.value;
     }
@@ -650,6 +655,7 @@
 
   $("#gpForm").addEventListener("change", (e) => {
     const t = e.target;
+    if (t.name === "kode" && !F.id) { F.h.kode = t.value; const el = $("#gpfNoHint"); if (el) el.textContent = `nomor GP-${t.value}-${new Date().getFullYear()}-… terbit saat disimpan`; return; }
     if (t.dataset.lk) {
       const l = F.lines[+t.dataset.li]; const k = t.dataset.lk;
       if (k === "note") l.note = t.value;
@@ -757,7 +763,7 @@
     const b = hitungBiaya();
     const h = F.h;
     const payload = {
-      id: F.id, customer: h.customer, project_code: h.project_code, deskripsi: h.deskripsi, termin: h.termin, deadline: h.deadline || "",
+      id: F.id, kode: F.id ? undefined : h.kode, customer: h.customer, project_code: h.project_code, deskripsi: h.deskripsi, termin: h.termin, deadline: h.deadline || "",
       sales: h.sales, no_po: h.no_po, bendera: h.bendera, wapu: h.wapu, kurs: h.kurs === "" || h.kurs == null ? "" : String(P.num(h.kurs)),
       tujuan: h.tujuan, moda: h.moda || "laut", berat_volume: h.berat_volume !== false, asuransi: h.asuransi,
       biaya_kirim: b.biaya_kirim, biaya_packing: b.biaya_packing, biaya_asuransi: b.biaya_asuransi,
@@ -1206,7 +1212,14 @@
   // EVENT
   // =====================================================================
   function onAction(a) {
-    if (a === "new") return openForm(null);
+    if (a === "new") {
+      if (!me()?.gp_kode && !(isTim() && st.kodes.length)) {
+        return toast(isTim()
+          ? "Belum ada PIC dengan kode GP. Isi kode (mis. HS, ADV, MRP) untuk akun PIC di ✅ Approve Akun → kolom GP Calculation."
+          : "Akun Anda belum punya kode GP. Minta admin mengisinya di Approve Akun.", "err");
+      }
+      return openForm(null);
+    }
     if (a === "ongkir") return openOngkir();
     if (a === "unggah") return openUnggah();
     if (a === "set") return openSet();
