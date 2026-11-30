@@ -405,7 +405,7 @@
     }) : [];
     F = {
       id: h?.id || null,
-      h: h ? { ...h } : { status: "Draft", kode: me()?.gp_kode || st.kodes[0]?.kode, dibuat_oleh: me()?.id, dibuat_nama: me()?.nama, revisi: 0, moda: "laut", berat_volume: true, asuransi: null, tujuan: "",
+      h: h ? { ...h } : { status: "Draft", kode: me()?.gp_kode || st.kodes[0]?.kode || (isTim() ? "__baru" : undefined), dibuat_oleh: me()?.id, dibuat_nama: me()?.nama, revisi: 0, moda: "laut", berat_volume: true, asuransi: null, tujuan: "",
         biaya_insentif: 0, biaya_instalasi: 0, biaya_lain: 0 },
       lines,
       logs: [],
@@ -440,7 +440,7 @@
     if (s === "Batal") return false;
     if (!F.id) return isTim() || !!me()?.gp_kode;
     if (isTim()) return true;
-    return F.h.dibuat_oleh === me()?.id && s === "Draft";
+    return (F.h.dibuat_oleh === me()?.id || (!!me()?.gp_kode && F.h.kode === me().gp_kode)) && s === "Draft";
   };
   const hppEditable = (l) => seeHpp() && canEdit() && (isTim() || l.hpp == null || l.manual);
   const formItems = () => F.lines.filter((l) => l.kat_berat != null && beratList()[l.kat_berat]).map((l) => ({ k: l.kat_berat, q: l.qty }));
@@ -480,7 +480,10 @@
       <div class="form-grid gp-hgrid">
         ${!F.id && isTim() ? `<label class="span2">Dibuat untuk (PIC) <span class="hint">nomor GP mengikuti kode PIC</span><select name="kode">${
           [...new Map([...(me()?.gp_kode ? [{ kode: me().gp_kode, nama: `${me().nama} (saya)` }] : []), ...st.kodes].map((k) => [k.kode, k])).values()]
-            .map((k) => `<option value="${esc(k.kode)}"${k.kode === h.kode ? " selected" : ""}>${esc(k.kode)} · ${esc(k.nama)}</option>`).join("")}</select></label>` : ""}
+            .map((k) => `<option value="${esc(k.kode)}"${k.kode === h.kode ? " selected" : ""}>${esc(k.kode)} · ${esc(k.nama)}</option>`).join("")}
+          <option value="__baru"${h.kode === "__baru" ? " selected" : ""}>＋ PIC baru…</option></select></label>
+        <label class="gp-picbaru" ${h.kode === "__baru" ? "" : "hidden"}>Kode PIC baru <span class="hint">2–5 huruf</span><input name="pic_kode" maxlength="5" value="${esc(h.pic_kode || "")}" style="text-transform:uppercase" /></label>
+        <label class="gp-picbaru" ${h.kode === "__baru" ? "" : "hidden"}>Nama PIC baru<input name="pic_nama" value="${esc(h.pic_nama || "")}" /></label>` : ""}
         <label class="span2">Name Customer<input name="customer" value="${v("customer")}" ${dis} list="gpDlCust" autocomplete="off" /></label>
         <label>Project Code<input name="project_code" value="${v("project_code")}" ${dis} /></label>
         <label>No PO / SPK<input name="no_po" value="${v("no_po")}" ${dis} /></label>
@@ -624,7 +627,7 @@
 
   function renderFoot() {
     const h = F.h, ed = canEdit(), tim = isTim();
-    const own = h.dibuat_oleh === me()?.id;
+    const own = h.dibuat_oleh === me()?.id || (!!me()?.gp_kode && h.kode === me().gp_kode);
     const btn = [];
     btn.push(`<button type="button" class="btn light" data-gclose>Tutup</button>`);
     if (F.id && isAdmin()) btn.push(`<button type="button" class="btn light danger" data-fact="hapus">Hapus</button>`);
@@ -647,7 +650,7 @@
   // ---------- Event form ----------
   function readHeaderFields() {
     const f = $("#gpForm");
-    for (const k of ["kode", "customer", "project_code", "no_po", "deskripsi", "termin", "deadline", "sales", "bendera", "wapu", "kurs", "catatan"]) {
+    for (const k of ["kode", "pic_kode", "pic_nama", "customer", "project_code", "no_po", "deskripsi", "termin", "deadline", "sales", "bendera", "wapu", "kurs", "catatan"]) {
       const el = f.elements[k];
       if (el) F.h[k] = el.value;
     }
@@ -655,7 +658,13 @@
 
   $("#gpForm").addEventListener("change", (e) => {
     const t = e.target;
-    if (t.name === "kode" && !F.id) { F.h.kode = t.value; const el = $("#gpfNoHint"); if (el) el.textContent = `nomor GP-${t.value}-${new Date().getFullYear()}-… terbit saat disimpan`; return; }
+    if ((t.name === "kode" || t.name === "pic_kode") && !F.id) {
+      readHeaderFields();
+      $$(".gp-picbaru").forEach((el) => (el.hidden = F.h.kode !== "__baru"));
+      const k = F.h.kode === "__baru" ? (F.h.pic_kode || "").toUpperCase() || "?" : F.h.kode;
+      const el = $("#gpfNoHint"); if (el) el.textContent = `nomor GP-${k}-${new Date().getFullYear()}-… terbit saat disimpan`;
+      return;
+    }
     if (t.dataset.lk) {
       const l = F.lines[+t.dataset.li]; const k = t.dataset.lk;
       if (k === "note") l.note = t.value;
@@ -755,6 +764,7 @@
   async function simpan({ ajukan = false, cetak: andCetak = false }) {
     fmsg("");
     if (st.boleh && !seeHpp()) return fmsg("HPP terkunci. Klik Buka HPP dulu, lalu simpan.");
+    if (!F.id && F.h.kode === "__baru" && (!/^[A-Za-z]{2,5}$/.test((F.h.pic_kode || "").trim()) || !(F.h.pic_nama || "").trim())) return fmsg("Isi kode PIC baru (2–5 huruf) dan namanya.");
     if (!F.lines.length && (ajukan || andCetak)) return fmsg("Tambahkan minimal 1 barang.");
     if (ajukan && F.lines.some((l) => !(+l.harga_jual > 0))) return fmsg("Isi harga jual semua barang sebelum mengajukan.");
     if (andCetak && F.lines.some((l) => l.hpp == null)) return fmsg("Lengkapi HPP semua barang sebelum mencetak.");
@@ -763,7 +773,8 @@
     const b = hitungBiaya();
     const h = F.h;
     const payload = {
-      id: F.id, kode: F.id ? undefined : h.kode, customer: h.customer, project_code: h.project_code, deskripsi: h.deskripsi, termin: h.termin, deadline: h.deadline || "",
+      id: F.id, kode: F.id ? undefined : (h.kode === "__baru" ? (h.pic_kode || "").trim().toUpperCase() : h.kode),
+      pic_nama: !F.id && h.kode === "__baru" ? (h.pic_nama || "").trim() : undefined, customer: h.customer, project_code: h.project_code, deskripsi: h.deskripsi, termin: h.termin, deadline: h.deadline || "",
       sales: h.sales, no_po: h.no_po, bendera: h.bendera, wapu: h.wapu, kurs: h.kurs === "" || h.kurs == null ? "" : String(P.num(h.kurs)),
       tujuan: h.tujuan, moda: h.moda || "laut", berat_volume: h.berat_volume !== false, asuransi: h.asuransi,
       biaya_kirim: b.biaya_kirim, biaya_packing: b.biaya_packing, biaya_asuransi: b.biaya_asuransi,
@@ -1213,7 +1224,7 @@
   // =====================================================================
   function onAction(a) {
     if (a === "new") {
-      if (!me()?.gp_kode && !(isTim() && st.kodes.length)) {
+      if (!me()?.gp_kode && !isTim()) {
         return toast(isTim()
           ? "Belum ada PIC dengan kode GP. Isi kode (mis. HS, ADV, MRP) untuk akun PIC di ✅ Approve Akun → kolom GP Calculation."
           : "Akun Anda belum punya kode GP. Minta admin mengisinya di Approve Akun.", "err");
