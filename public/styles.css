@@ -636,3 +636,5 @@ th.sorted-desc::after { content: " ▼"; font-size: 9px; }
 .gpp-sign tr.n td { color: #555; }
 .gpp-fin td { text-align: left; color: #555; }
 .gpp-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 8px; color: #666; border-top: 1px solid #bbb; padding-top: 3px; }
+
+.gp-src { display: block; font-size: 10px; color: var(--orange); margin-top: 2px; text-align: right; }

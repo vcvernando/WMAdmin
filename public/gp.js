@@ -164,7 +164,7 @@
       if (ms > 0 && ms < 2 ** 31) lockTimer = setTimeout(() => { st.terbuka = null; clearHpp(); render(); toast("HPP terkunci lagi. Masukkan password HPP untuk membuka."); }, ms + 500);
     }
   }
-  function clearHpp() { st.hpp = new Map(); st.lineHpp = new Map(); }
+  function clearHpp() { st.hpp = new Map(); st.lineHpp = new Map(); st.acuan = new Map(); }
 
   async function load() {
     if (st.loading) return;
@@ -202,12 +202,24 @@
   async function loadHpp() {
     clearHpp();
     if (!seeHpp()) return;
-    const [hpp, lh] = await Promise.all([
+    const [hpp, lh, ac] = await Promise.all([
       fetchAll("gp_item_hpp", "item_no,qty_sisa,nilai_sisa,hpp,tanggal_data", "item_no"),
       fetchAll("gp_line_hpp", "line_id,gp_id,hpp,manual", "line_id"),
+      fetchAll("gp_item_acuan", "item_no,avg_ledger,unit_cost", "item_no").catch(() => []),
     ]);
     st.hpp = new Map(hpp.map((r) => [r.item_no, r]));
     st.lineHpp = new Map(lh.map((r) => [r.line_id, r]));
+    st.acuan = new Map(ac.map((r) => [r.item_no, r]));
+  }
+  // HPP otomatis: rata-rata stok → average ledger terakhir → Unit Cost item list
+  const SRC_TXT = { stok: "rata-rata stok", avg: "average ledger terakhir", uc: "Unit Cost item list" };
+  function acuanOf(no) {
+    const h = st.hpp.get(no);
+    if (h && h.hpp != null) return { hpp: +h.hpp, src: "stok" };
+    const a = st.acuan?.get(no);
+    if (a && +a.avg_ledger > 1) return { hpp: +a.avg_ledger, src: "avg" };
+    if (a && +a.unit_cost > 1) return { hpp: +a.unit_cost, src: "uc" };
+    return null;
   }
 
   // =====================================================================
@@ -421,8 +433,8 @@
     if (!F || !seeHpp() || !canEdit()) return;
     for (const l of F.lines) {
       if (l.hpp != null) continue;
-      const hp = st.hpp.get(l.item_no);
-      if (hp && hp.hpp != null) { l.hpp = +hp.hpp; l.manual = false; }
+      const ac = acuanOf(l.item_no);
+      if (ac) { l.hpp = ac.hpp; l.manual = ac.src !== "stok"; l.src = ac.src; }
     }
   }
 
@@ -526,7 +538,7 @@
       const gpu = l.hpp == null ? null : (+l.harga_jual || 0) - l.hpp;
       const gps = hsub == null ? null : sub - hsub;
       const hppCell = hppEditable(l)
-        ? `<input class="gp-num hpp${l.hpp == null || l.manual ? " need" : ""}" type="number" min="0" step="1000" data-li="${i}" data-lk="hpp" value="${l.hpp ?? ""}" placeholder="isi HPP" aria-label="HPP baris ${i + 1}" />`
+        ? `<input class="gp-num hpp${l.hpp == null || l.manual ? " need" : ""}" type="number" min="0" step="1000" data-li="${i}" data-lk="hpp" value="${l.hpp ?? ""}" placeholder="isi HPP" aria-label="HPP baris ${i + 1}" />${l.src && l.src !== "stok" && l.src !== "manual" ? `<small class="gp-src">${SRC_TXT[l.src]}</small>` : ""}`
         : rp(l.hpp);
       const hppCols = see
         ? `<td class="num">${hppCell}</td><td class="num">${rp(hsub)}</td><td class="num">${rp(gpu)}</td><td class="num">${rp(gps)}</td><td class="num">${sub && gps != null ? pct(gps / sub) : "–"}</td>`
@@ -669,7 +681,7 @@
       const l = F.lines[+t.dataset.li]; const k = t.dataset.lk;
       if (k === "note") l.note = t.value;
       else if (k === "kat_berat") l.kat_berat = t.value === "" ? null : +t.value;
-      else if (k === "hpp") { l.hpp = t.value === "" ? null : Math.max(0, +t.value || 0); const it = st.hpp.get(l.item_no); l.manual = !(it && it.hpp != null && +it.hpp === l.hpp); }
+      else if (k === "hpp") { l.hpp = t.value === "" ? null : Math.max(0, +t.value || 0); const ac = acuanOf(l.item_no); l.manual = !(ac && ac.src === "stok" && ac.hpp === l.hpp); l.src = ac && ac.hpp === l.hpp ? ac.src : "manual"; }
       else l[k] = Math.max(0, +t.value || 0);
       if (k !== "note") { readHeaderFields(); renderLines(); }
       return;
@@ -727,8 +739,8 @@
     sAct = Math.min(sAct, Math.max(0, sRes.length - 1));
     const see = seeHpp();
     ul.innerHTML = sRes.length ? sRes.map((it, i) => {
-      const hp = st.hpp.get(it.no);
-      const meta = `${+it.stok > 0 ? `stok ${nf.format(it.stok)}` : "tanpa stok"}${see ? ` · HPP ${hp && hp.hpp != null ? rp(hp.hpp) : "isi manual"}` : ""}`;
+      const ac = acuanOf(it.no);
+      const meta = `${+it.stok > 0 ? `stok ${nf.format(it.stok)}` : "tanpa stok"}${see ? ` · HPP ${ac ? `${rp(ac.hpp)}${ac.src !== "stok" ? ` (${ac.src === "avg" ? "avg ledger" : "unit cost"})` : ""}` : "isi manual"}` : ""}`;
       return `<li><button type="button" role="option" data-sno="${esc(it.no)}" class="${i === sAct ? "act" : ""}"><span class="sd">${esc(it.search_desc || it.no)}</span><span class="ds">${esc(it.deskripsi || "")}</span><span class="mt">${meta}</span></button></li>`;
     }).join("") : `<li class="empty">${st.items.length ? "Tidak ada barang yang cocok." : "Data item belum diunggah Tim Admin."}</li>`;
     ul.hidden = false; inp.setAttribute("aria-expanded", "true");
@@ -736,10 +748,9 @@
   function addItem(no) {
     const it = st.itemMap.get(no); if (!it) return;
     readHeaderFields();
-    const hp = st.hpp.get(no);
-    const auto = seeHpp() && hp && hp.hpp != null;
+    const ac = seeHpp() ? acuanOf(no) : null;
     F.lines.push({ item_no: it.no, search_desc: it.search_desc, deskripsi: it.deskripsi, qty: 1, harga_jual: 0, kat_berat: it.kat_berat, note: "",
-      hpp: auto ? +hp.hpp : null, manual: false });
+      hpp: ac ? ac.hpp : null, manual: !!ac && ac.src !== "stok", src: ac?.src });
     const inp = $("#gpfSearch"); inp.value = ""; $("#gpfSugg").hidden = true;
     renderLines();
     const price = $$("#gpfLines input.price"); price[price.length - 1]?.focus();
@@ -1053,7 +1064,9 @@
           <div class="gp-kv"><span>Sudah ada (diperbarui)</span><span>${nf.format(U.items.length - baru)}</span></div>
           <div class="gp-kv"><span>Kategori berat terdeteksi otomatis</span><span>${nf.format(kat)}</span></div>
           <p class="hint">Search Desc, deskripsi, kategori & merek diperbarui. Unit Cost di item card tidak dipakai.</p>
-          <button type="button" class="btn primary" data-uact="item">Simpan item list</button></div>`);
+          ${U.items.some((i) => i.unit_cost != null) ? `<div class="gp-kv"><span>Unit Cost &gt; Rp 1 (acuan HPP barang tanpa stok)</span><span>${nf.format(U.items.filter((i) => i.unit_cost > 1).length)}</span></div>` : ""}
+          ${!U.items.some((i) => i.unit_cost != null) || seeHpp() ? `<button type="button" class="btn primary" data-uact="item">Simpan item list</button>`
+            : `<p class="gp-fbanner lock">🔒 File berisi Unit Cost. Buka HPP dulu untuk menyimpan. <button type="button" class="btn primary sm" data-uact="buka">Buka HPP</button></p>`}</div>`);
       }
       if (U.ledger) {
         const L = U.ledger, stok = L.filter((x) => x.qty > 0);
