@@ -321,7 +321,7 @@
       const d = daysSince(lt + "T00:00:00");
       parts.push(`<span class="gp-chip ${d > 14 ? "warn" : ""}">Stok &amp; HPP per ${fmtDate(lt)}${d > 14 ? ` · ${d} hari lalu, perlu diperbarui` : ""}</span>`);
     }
-    if (st.akses === "pembuat" && !me()?.gp_kode) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. Minta admin mengisinya di Approve Akun.</span>`);
+    if (!me()?.gp_kode) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di ✅ Approve Akun → kolom GP Calculation." : "Minta admin mengisinya di Approve Akun."}</span>`);
     $("#gpBanner").innerHTML = parts.join("");
   }
 
@@ -383,7 +383,7 @@
   function applyActions() {
     $$("[data-tim]", actions).forEach((b) => (b.hidden = !isTim()));
     $$("[data-admin]", actions).forEach((b) => (b.hidden = !isAdmin()));
-    $('[data-gact="new"]', actions).hidden = !st.akses || !me()?.gp_kode;
+    $('[data-gact="new"]', actions).hidden = !st.akses;
     $('[data-gact="ongkir"]', actions).hidden = !st.akses;
     $('[data-gact="xlsx"]', actions).hidden = !st.akses;
   }
@@ -1206,7 +1206,14 @@
   // EVENT
   // =====================================================================
   function onAction(a) {
-    if (a === "new") return openForm(null);
+    if (a === "new") {
+      if (!me()?.gp_kode) {
+        return toast(isAdmin()
+          ? "Akun Anda belum punya kode GP. Isi kode (mis. VER) di ✅ Approve Akun → kolom GP Calculation → Simpan, lalu klik ＋ GP Baru lagi."
+          : "Akun Anda belum punya kode GP. Minta admin mengisinya di Approve Akun.", "err");
+      }
+      return openForm(null);
+    }
     if (a === "ongkir") return openOngkir();
     if (a === "unggah") return openUnggah();
     if (a === "set") return openSet();
