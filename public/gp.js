@@ -1,0 +1,1250 @@
+// Modul 🧮 GP Calculation
+// Pembuat (HS/ADV/MRP) membuat GP → Tim Admin melengkapi HPP, mencetak, mencatat TTD → diserahkan ke Finance.
+// HPP hanya terbaca setelah akun berizin memasukkan PASSWORD HPP (dijaga di database: gp_hpp_terbuka()).
+(() => {
+  "use strict";
+  const W = window.WM;
+  const P = window.GPParse;
+  if (!W || !W.registerModule || !P) return;
+  const { sb, toast, esc, authError, isoToday, fmtDate, fmtDateShort, fmtDateTime, exportXlsx } = W;
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const DAY = 86400000;
+  const JABO = "Jabodetabek";
+  const nf = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
+  const nf1 = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 });
+  const rp = (v) => (v == null || !Number.isFinite(+v) ? "–" : nf.format(Math.round(+v)));
+  const pct = (v) => (v == null || !Number.isFinite(v) ? "–" : `${nf1.format(v * 100)}%`);
+  const dash = `<span class="muted">–</span>`;
+  const short = (iso) => (iso ? fmtDateShort(iso) : "");
+  const numIn = (v) => { const n = P.num(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+
+  const STATUS = {
+    "Draft": "b-gray", "Diajukan": "b-blue", "Diproses Admin": "b-blue", "Dicetak": "b-purple", "Proses TTD": "b-orange",
+    "Signed": "b-green", "Diserahkan Finance": "b-green", "Batal": "b-gray",
+  };
+  const AKTIF = ["Draft", "Diajukan", "Diproses Admin", "Dicetak", "Proses TTD", "Signed"];
+  // batas hari di satu status sebelum ditandai "perlu perhatian"
+  const LATE = { "Diajukan": 1, "Diproses Admin": 2, "Dicetak": 3, "Proses TTD": 4, "Signed": 2 };
+  const LATE_TXT = { "Diajukan": "menunggu Tim Admin", "Diproses Admin": "diproses admin", "Dicetak": "dicetak, belum TTD", "Proses TTD": "proses TTD", "Signed": "Signed, belum ke Finance" };
+
+  const st = {
+    loaded: false, loading: false,
+    akses: null, boleh: false, passwordAda: false, terbuka: null, terkunci: null,
+    cfg: null, items: [], itemMap: new Map(), hpp: new Map(),
+    headers: [], lines: [], lineHpp: new Map(),
+    q: "", by: "", status: "", view: "aktif", kpi: "",
+  };
+  let lockTimer = null;
+  const me = () => W.me();
+  const isAdmin = () => me()?.role === "admin";
+  const isTim = () => st.akses === "tim_admin";
+  const seeHpp = () => st.boleh && !!st.terbuka && st.terbuka > new Date();
+  const noGp = (h) => (h.revisi ? `${h.no_gp}-R${h.revisi}` : h.no_gp);
+
+  // =====================================================================
+  // DOM utama
+  // =====================================================================
+  const layout = document.createElement("div");
+  layout.className = "layout no-rem gp-layout";
+  layout.id = "gpLayout";
+  layout.hidden = true;
+  layout.innerHTML = `
+    <main class="main">
+      <div class="gp-banner no-print" id="gpBanner"></div>
+      <section class="kpis gp-kpis" id="gpKpis"></section>
+      <section class="card filters no-print">
+        <div class="filter-row gp-filter-row">
+          <label class="search"><span aria-hidden="true">🔍</span><input id="gpQ" type="search" placeholder="Cari No GP, customer, project, PO, item…" autocomplete="off" /></label>
+          <select id="gpView" title="Tampilan">
+            <option value="aktif">Masih berjalan</option><option value="all">Semua GP</option><option value="selesai">Diserahkan ke Finance</option><option value="batal">Batal</option>
+          </select>
+          <select id="gpStatus" title="Status"></select>
+          <select id="gpBy" title="Pembuat"></select>
+        </div>
+      </section>
+      <section class="card flow grow">
+        <header class="card-head">
+          <h3>🧮 Daftar GP <span class="count" id="gpCount"></span></h3>
+          <div class="legend"><span class="hint">Klik baris untuk membuka GP · ⚠ = tertahan terlalu lama di satu status</span></div>
+        </header>
+        <div class="tab-pane">
+          <div class="table-wrap scroll">
+            <table class="listing gp-table" id="gpTable"></table>
+            <p class="empty" id="gpEmpty" hidden>Belum ada GP yang cocok dengan filter.</p>
+          </div>
+        </div>
+      </section>
+    </main>`;
+  $("#app").appendChild(layout);
+
+  const actions = document.createElement("span");
+  actions.className = "act-group";
+  actions.id = "gpActions";
+  actions.hidden = true;
+  actions.innerHTML = `
+    <button class="btn primary" data-gact="new">＋ GP Baru</button>
+    <button class="btn ghost" data-gact="ongkir" title="Kalkulator ongkir ke semua tujuan">🚚 Ongkir</button>
+    <button class="btn ghost" data-gact="unggah" data-tim title="Unggah item list / item ledger (Excel)">⬆ Unggah data</button>
+    <button class="btn ghost" data-gact="set" data-tim title="Batas laba bersih, asuransi, packing, tarif ongkir, approver">⚙</button>
+    <button class="btn ghost" data-gact="pass" data-admin title="Buat / ganti password HPP">🔒 Password HPP</button>
+    <button class="btn ghost" data-gact="refresh" title="Muat ulang data">⟳</button>
+    <button class="btn ghost" data-gact="xlsx" title="Unduh daftar GP (.xlsx) sesuai filter">⬇ Excel</button>`;
+  $("#btnUsers").before(actions);
+
+  const asOf = document.createElement("span");
+  asOf.id = "gpAsOf";
+  asOf.hidden = true;
+  $("#asOf").parentElement.appendChild(asOf);
+
+  const printBox = document.createElement("div");
+  printBox.id = "gpPrint";
+  document.body.appendChild(printBox);
+
+  function modal(id, cls, inner) {
+    const m = document.createElement("div");
+    m.className = "modal no-print gp-modal";
+    m.id = id;
+    m.hidden = true;
+    m.innerHTML = `<div class="modal-panel ${cls}">${inner}</div>`;
+    document.body.appendChild(m);
+    m.addEventListener("click", (e) => { if (e.target.closest("[data-gclose]")) m.hidden = true; });
+    return m;
+  }
+  const head = (title, id = "") => `<header class="modal-head"><h2 ${id ? `id="${id}"` : ""}>${title}</h2><button type="button" class="close" data-gclose aria-label="Tutup">✕</button></header>`;
+
+  const mForm = modal("gpFormModal", "gp-panel", `<form id="gpForm" novalidate class="gp-form"></form>`);
+  const mBuka = modal("gpBukaModal", "narrow", `${head("🔒 Buka HPP")}
+    <form id="gpBukaForm" class="form-grid one" novalidate>
+      <p class="hint">Masukkan password HPP. HPP terbuka di akun ini selama beberapa jam, lalu terkunci lagi otomatis. 5 kali salah = dikunci 15 menit.</p>
+      <label>Password HPP<input name="pw" type="password" autocomplete="off" required /></label>
+      <p class="auth-msg" id="gpBukaMsg" role="alert"></p>
+      <footer class="modal-foot"><button type="button" class="btn light" data-gclose>Batal</button><button type="submit" class="btn primary">Buka HPP</button></footer>
+    </form>`);
+  const mPass = modal("gpPassModal", "narrow", `${head("🔒 Password HPP")}
+    <form id="gpPassForm" class="form-grid one" novalidate>
+      <p class="hint" id="gpPassInfo"></p>
+      <label id="gpPassLamaWrap">Password lama <span class="hint">password HPP lama, atau password login akun admin Anda</span><input name="lama" type="password" autocomplete="off" /></label>
+      <label>Password HPP baru <span class="hint">min. 8 karakter, campur huruf &amp; angka</span><input name="baru" type="password" autocomplete="new-password" required /></label>
+      <label>Ulangi password baru<input name="baru2" type="password" autocomplete="new-password" required /></label>
+      <p class="auth-msg" id="gpPassMsg" role="alert"></p>
+      <footer class="modal-foot"><button type="button" class="btn light" data-gclose>Batal</button><button type="submit" class="btn primary">Simpan password</button></footer>
+    </form>`);
+  const mOngkir = modal("gpOngkirModal", "wide", `${head("🚚 Kalkulator ongkir")}<div id="gpOngkirBody" class="gp-ongkir"></div>`);
+  const mUnggah = modal("gpUnggahModal", "wide", `${head("⬆ Unggah item list / item ledger")}<div id="gpUnggahBody" class="gp-unggah"></div>`);
+  const mSet = modal("gpSetModal", "wide", `${head("⚙ Pengaturan GP")}<form id="gpSetForm" novalidate class="gp-set"></form>`);
+
+  // =====================================================================
+  // DATA
+  // =====================================================================
+  async function fetchAll(table, select, orderCol) {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      let q = sb.from(table).select(select).range(from, from + 999);
+      if (orderCol) q = q.order(orderCol, { ascending: true });
+      const { data, error } = await q;
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < 1000) break;
+    }
+    return out;
+  }
+
+  async function refreshStatus() {
+    const { data, error } = await sb.rpc("gp_hpp_status");
+    if (error) throw error;
+    st.akses = data.akses || null;
+    st.boleh = !!data.boleh;
+    st.passwordAda = !!data.password_ada;
+    st.terbuka = data.terbuka_sampai ? new Date(data.terbuka_sampai) : null;
+    st.terkunci = data.terkunci_sampai ? new Date(data.terkunci_sampai) : null;
+    clearTimeout(lockTimer);
+    if (st.terbuka) {
+      const ms = st.terbuka - new Date();
+      if (ms > 0 && ms < 2 ** 31) lockTimer = setTimeout(() => { st.terbuka = null; clearHpp(); render(); toast("HPP terkunci lagi. Masukkan password HPP untuk membuka."); }, ms + 500);
+    }
+  }
+  function clearHpp() { st.hpp = new Map(); st.lineHpp = new Map(); }
+
+  async function load() {
+    if (st.loading) return;
+    st.loading = true;
+    $("#gpAsOf").textContent = "memuat…";
+    try {
+      await refreshStatus();
+      applyActions();
+      if (!st.akses) { st.loaded = true; render(); return; }
+      const [cfg, items, headers, lines] = await Promise.all([
+        sb.from("gp_pengaturan").select("*").eq("id", 1).maybeSingle().then((r) => { if (r.error) throw r.error; return r.data; }),
+        fetchAll("gp_item", "no,search_desc,deskripsi,kategori,merek,satuan,kat_berat,stok", "no"),
+        fetchAll("gp_header", "*", "id"),
+        fetchAll("gp_line", "id,gp_id,urut,item_no,search_desc,deskripsi,qty,harga_jual,kat_berat,note", "id"),
+      ]);
+      st.cfg = cfg;
+      st.items = items;
+      st.itemMap = new Map(items.map((i) => [i.no, i]));
+      st.headers = headers;
+      st.lines = lines;
+      await loadHpp();
+      st.loaded = true;
+      $("#gpAsOf").textContent = `GP · dimuat ${fmtDateTime(new Date().toISOString())}`;
+      render();
+    } catch (err) {
+      $("#gpAsOf").textContent = "gagal memuat";
+      $("#gpTable").innerHTML = `<tbody><tr><td><div class="error">${esc(authError(err))}</div></td></tr></tbody>`;
+    } finally {
+      st.loading = false;
+    }
+  }
+
+  async function loadHpp() {
+    clearHpp();
+    if (!seeHpp()) return;
+    const [hpp, lh] = await Promise.all([
+      fetchAll("gp_item_hpp", "item_no,qty_sisa,nilai_sisa,hpp,tanggal_data", "item_no"),
+      fetchAll("gp_line_hpp", "line_id,gp_id,hpp,manual", "line_id"),
+    ]);
+    st.hpp = new Map(hpp.map((r) => [r.item_no, r]));
+    st.lineHpp = new Map(lh.map((r) => [r.line_id, r]));
+  }
+
+  // =====================================================================
+  // HITUNG: ongkir, packing, asuransi, GP
+  // =====================================================================
+  const tarifOf = (tujuan) => (st.cfg?.tarif || []).find((t) => t.tujuan === tujuan) || null;
+  const beratList = () => st.cfg?.berat || [];
+
+  // items: [{k: indeks kategori berat, q: qty}]
+  function hitungOngkir(items, tujuan, moda, pakaiVol) {
+    const t = tarifOf(tujuan);
+    if (!t) return { na: true, biaya: 0, ditagih: 0, aktual: 0, volume: 0, jabo: false, waktu: "", min: 0, tarif: 0 };
+    const jabo = tujuan === JABO;
+    const div = moda === "udara" ? 6000 : 4000;
+    let aktual = 0, volume = 0;
+    for (const it of items) {
+      const b = beratList()[it.k]; const q = Math.max(0, +it.q || 0);
+      if (!b) continue;
+      aktual += q * (jabo ? +b.karton : +b.kayu);
+      volume += (q * +b.p * +b.l * +b.t) / div;
+    }
+    const vol = pakaiVol && !jabo;
+    const tarif = moda === "udara" ? +t.udara : +t.laut;
+    const adaBarang = items.some((i) => beratList()[i.k] && +i.q > 0);
+    const ditagih = adaBarang ? Math.ceil(Math.max(aktual, vol ? volume : 0, +t.min || 0)) : 0;
+    return {
+      t, jabo, aktual, volume, vol, min: +t.min || 0, ditagih, tarif, na: !tarif,
+      biaya: tarif ? ditagih * tarif : 0, biayaTanpaVol: tarif && adaBarang ? Math.ceil(Math.max(aktual, +t.min || 0)) * tarif : 0,
+      waktu: moda === "udara" ? t.waktu_udara : t.waktu,
+    };
+  }
+  function hitungPacking(items) {
+    const rate = +st.cfg?.packing_per_m3 || 0, min = +st.cfg?.packing_min || 0;
+    let total = 0, m3 = 0, peti = 0;
+    for (const it of items) {
+      const b = beratList()[it.k]; const q = Math.max(0, +it.q || 0);
+      if (!b || !q) continue;
+      const v = (+b.p * +b.l * +b.t) / 1e6;
+      m3 += q * v; peti += q; total += q * Math.max(v * rate, min);
+    }
+    return { total: Math.round(total), m3, peti };
+  }
+  const asuransiOf = (dpp, on) => (on ? Math.max(dpp * (+st.cfg?.asuransi_persen || 0), +st.cfg?.asuransi_min || 0) : 0);
+
+  // ringkasan satu GP dari baris + biaya (header tersimpan, atau form)
+  function ringkas(lines, b) {
+    const dpp = lines.reduce((a, l) => a + (+l.qty || 0) * (+l.harga_jual || 0), 0);
+    const ada = lines.filter((l) => l.hpp != null);
+    const kurang = lines.length - ada.length;
+    const hppT = ada.reduce((a, l) => a + (+l.qty || 0) * (+l.hpp || 0), 0);
+    const gp = dpp - hppT;
+    const ops = (+b.biaya_kirim || 0) + (+b.biaya_packing || 0) + (+b.biaya_asuransi || 0) + (+b.biaya_insentif || 0) + (+b.biaya_instalasi || 0) + (+b.biaya_lain || 0);
+    const net = gp - ops;
+    const cof = +st.cfg?.cost_of_fund || 0;
+    return {
+      dpp, hppT, gp, ops, net, kurang, gpPct: dpp ? gp / dpp : null, netPct: dpp ? net / dpp : null,
+      rCogs: hppT ? net / hppT : null, rOpex: hppT + ops ? net / (hppT + ops) : null, rCof: hppT + ops ? net / ((hppT + ops) * (1 + cof)) : null,
+      ppn: dpp * (+st.cfg?.ppn_persen || 0), ceo: dpp > 0 && kurang === 0 && net / dpp < (+st.cfg?.batas_laba_bersih || 0),
+    };
+  }
+
+  // =====================================================================
+  // DASHBOARD
+  // =====================================================================
+  const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / DAY) : 0);
+  function enrich(h) {
+    const lines = st.lines.filter((l) => l.gp_id === h.id).map((l) => ({ ...l, hpp: st.lineHpp.get(l.id)?.hpp ?? null }));
+    const r = ringkas(lines, h);
+    const umur = daysSince(h.status_at);
+    const late = LATE[h.status] != null && umur >= LATE[h.status];
+    const hay = [h.no_gp, h.customer, h.project_code, h.deskripsi, h.no_po, h.sales, h.dibuat_nama, h.kode, h.status,
+      ...lines.flatMap((l) => [l.search_desc, l.deskripsi, l.item_no])].filter(Boolean).join(" ").toLowerCase();
+    return { ...h, lines, r, umur, late, hay };
+  }
+
+  const KPI = [
+    { k: "draft", label: "Draft", accent: "#5f6b7a", f: (g) => g.status === "Draft" },
+    { k: "admin", label: "Di Tim Admin", accent: "#1f5eff", f: (g) => g.status === "Diajukan" || g.status === "Diproses Admin" },
+    { k: "cetak", label: "Dicetak, belum TTD", accent: "#7a3ff2", f: (g) => g.status === "Dicetak" },
+    { k: "ttd", label: "Proses TTD", accent: "#d9730d", f: (g) => g.status === "Proses TTD" },
+    { k: "signed", label: "Signed, belum ke Finance", accent: "#1e8e4f", f: (g) => g.status === "Signed" },
+    { k: "fin", label: "Diserahkan ke Finance", accent: "#1e8e4f", f: (g) => g.status === "Diserahkan Finance" },
+    { k: "ceo", label: "Laba bersih < 10% · ajukan CEO", accent: "#c62828", hpp: true, f: (g) => g.r.ceo && g.status !== "Batal" && g.status !== "Diserahkan Finance" },
+    { k: "late", label: "Perlu perhatian", accent: "#d9730d", f: (g) => g.late },
+  ];
+
+  function filtered(all) {
+    const kf = KPI.find((x) => x.k === st.kpi);
+    const terms = st.q.toLowerCase().split(/\s+/).filter(Boolean);
+    return all.filter((g) => {
+      if (kf) { if (!kf.f(g)) return false; }
+      else if (st.view === "aktif" && !AKTIF.includes(g.status)) return false;
+      else if (st.view === "selesai" && g.status !== "Diserahkan Finance") return false;
+      else if (st.view === "batal" && g.status !== "Batal") return false;
+      if (st.status && g.status !== st.status) return false;
+      if (st.by && g.kode !== st.by) return false;
+      for (const t of terms) if (!g.hay.includes(t)) return false;
+      return true;
+    }).sort((a, b) => b.id - a.id);
+  }
+
+  function renderBanner() {
+    const parts = [];
+    if (!st.boleh) parts.push(`<span class="gp-chip lock">🔒 Akun ini tidak melihat HPP. Kolom HPP &amp; laba kotor diisi Tim Admin.</span>`);
+    else if (!st.passwordAda) parts.push(isAdmin()
+      ? `<span class="gp-chip warn">Password HPP belum dibuat.</span><button class="btn primary sm" data-gact="pass">Buat password HPP</button>`
+      : `<span class="gp-chip warn">Password HPP belum dibuat admin. HPP belum bisa dibuka.</span>`);
+    else if (seeHpp()) parts.push(`<span class="gp-chip open">🔓 HPP terbuka sampai ${String(st.terbuka.getHours()).padStart(2, "0")}:${String(st.terbuka.getMinutes()).padStart(2, "0")}</span><button class="btn light sm" data-gact="kunci">Kunci sekarang</button>`);
+    else parts.push(`<span class="gp-chip lock">🔒 HPP terkunci${st.terkunci ? ` · percobaan salah, coba lagi pukul ${String(st.terkunci.getHours()).padStart(2, "0")}:${String(st.terkunci.getMinutes()).padStart(2, "0")}` : ""}</span><button class="btn primary sm" data-gact="buka">Buka HPP</button>`);
+    const lt = st.cfg?.ledger_tanggal;
+    if (!lt) parts.push(`<span class="gp-chip warn">Belum ada data item ledger (stok &amp; HPP).${isTim() ? "" : " Tim Admin perlu mengunggahnya."}</span>${isTim() ? `<button class="btn light sm" data-gact="unggah">Unggah sekarang</button>` : ""}`);
+    else {
+      const d = daysSince(lt + "T00:00:00");
+      parts.push(`<span class="gp-chip ${d > 14 ? "warn" : ""}">Stok &amp; HPP per ${fmtDate(lt)}${d > 14 ? ` · ${d} hari lalu, perlu diperbarui` : ""}</span>`);
+    }
+    if (st.akses === "pembuat" && !me()?.gp_kode) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. Minta admin mengisinya di Approve Akun.</span>`);
+    $("#gpBanner").innerHTML = parts.join("");
+  }
+
+  function render() {
+    if (!st.loaded) return;
+    if (!st.akses) {
+      $("#gpBanner").innerHTML = `<span class="gp-chip warn">Akun Anda belum punya akses GP Calculation. Minta admin mengatur peran GP (Pembuat / Tim Admin) di ✅ Approve Akun.</span>`;
+      $("#gpKpis").innerHTML = ""; $("#gpTable").innerHTML = ""; $("#gpCount").textContent = ""; $("#gpEmpty").hidden = true;
+      return;
+    }
+    renderBanner();
+    const all = st.headers.map(enrich);
+    const kpis = KPI.filter((x) => !x.hpp || seeHpp());
+    if (!kpis.some((x) => x.k === st.kpi)) st.kpi = "";
+    $("#gpKpis").innerHTML = kpis.map((x) => `<button class="kpi ${st.kpi === x.k ? "active" : ""}" data-gkpi="${x.k}" style="--accent:${x.accent}">
+      <div class="label">${x.label}</div><div class="value">${all.filter(x.f).length}</div></button>`).join("");
+    const kodes = [...new Set(st.headers.map((h) => h.kode))].sort();
+    fillSelect("#gpBy", kodes, "Semua pembuat", st.by);
+    fillSelect("#gpStatus", Object.keys(STATUS), "Semua status", st.status);
+    $("#gpView").value = st.view;
+    $("#gpView").disabled = !!st.kpi;
+    const rows = filtered(all);
+    $("#gpCount").textContent = `${rows.length} dari ${all.length}`;
+    const see = seeHpp();
+    $("#gpTable").innerHTML = `<colgroup><col style="width:150px" /><col style="width:86px" /><col /><col style="width:118px" />${see ? `<col style="width:108px" />` : ""}<col style="width:128px" /><col style="width:170px" /><col style="width:112px" /><col style="width:150px" /></colgroup>
+      <thead><tr><th>No. GP</th><th>Dibuat</th><th>Customer / Project</th><th class="num">DPP (Rp)</th>${see ? `<th class="num">% Laba bersih</th>` : ""}<th>Status</th><th>Posisi TTD</th><th>Ke Finance</th><th>Perhatian</th></tr></thead>
+      <tbody>${rows.map((g) => rowHtml(g, see)).join("")}</tbody>`;
+    $("#gpEmpty").hidden = rows.length > 0;
+  }
+
+  function ttdChips(g) {
+    if (!["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(g.status)) return dash;
+    const c = [["IAM", g.ttd_iam], ["DGM/GM", g.ttd_dgm], ["Dir", g.ttd_dir]];
+    return `<div class="gp-ttd">${c.map(([n, d]) => `<span class="${d ? "ok" : "wait"}" title="${d ? fmtDate(d) : "belum"}">${d ? "✔" : "…"} ${n}</span>`).join("")}</div>`;
+  }
+  function rowHtml(g, see) {
+    let net = "";
+    if (see) {
+      if (!g.lines.length) net = dash;
+      else if (g.r.kurang) net = `<span class="badge b-orange" title="${g.r.kurang} barang belum ada HPP">HPP belum lengkap</span>`;
+      else net = g.r.ceo ? `<span class="badge b-red">${pct(g.r.netPct)} · CEO</span>` : pct(g.r.netPct);
+    }
+    return `<tr data-gid="${g.id}">
+      <td><strong class="mono-sm">${esc(noGp(g))}</strong></td>
+      <td>${short(g.created_at.slice(0, 10))}<span class="ell sub2">${esc(g.kode)}</span></td>
+      <td><span class="ell" title="${esc(g.customer)}"><strong>${esc(g.customer || "–")}</strong></span><span class="ell sub2" title="${esc(g.deskripsi)}">${esc([g.project_code, g.deskripsi].filter(Boolean).join(" · ") || "")}</span></td>
+      <td class="num">${g.lines.length ? rp(g.r.dpp) : dash}</td>
+      ${see ? `<td class="num">${net}</td>` : ""}
+      <td><span class="badge ${STATUS[g.status]}">${esc(g.status)}</span></td>
+      <td>${ttdChips(g)}</td>
+      <td>${g.tgl_serah_finance ? `${short(g.tgl_serah_finance)}<span class="ell sub2">${esc(g.penerima_finance || "")}</span>` : dash}</td>
+      <td>${g.late ? `<span class="gp-late">⚠ ${g.umur} hari ${LATE_TXT[g.status]}</span>` : ""}</td>
+    </tr>`;
+  }
+  function fillSelect(sel, values, allLabel, cur) {
+    $(sel).innerHTML = `<option value="">${allLabel}</option>` + values.map((v) => `<option${v === cur ? " selected" : ""}>${esc(v)}</option>`).join("");
+  }
+
+  function applyActions() {
+    $$("[data-tim]", actions).forEach((b) => (b.hidden = !isTim()));
+    $$("[data-admin]", actions).forEach((b) => (b.hidden = !isAdmin()));
+    $('[data-gact="new"]', actions).hidden = !st.akses || !me()?.gp_kode;
+    $('[data-gact="ongkir"]', actions).hidden = !st.akses;
+    $('[data-gact="xlsx"]', actions).hidden = !st.akses;
+  }
+
+  // =====================================================================
+  // FORM GP
+  // =====================================================================
+  let F = null; // state form yang sedang dibuka
+
+  function openForm(id) {
+    if (!st.cfg) return toast("Data GP belum termuat.", "err");
+    const h = id ? st.headers.find((x) => x.id === id) : null;
+    if (id && !h) return toast("GP tidak ditemukan.", "err");
+    const lines = h ? st.lines.filter((l) => l.gp_id === h.id).sort((a, b) => a.urut - b.urut).map((l) => {
+      const lh = st.lineHpp.get(l.id);
+      return { item_no: l.item_no, search_desc: l.search_desc, deskripsi: l.deskripsi, qty: +l.qty, harga_jual: +l.harga_jual, kat_berat: l.kat_berat, note: l.note || "", hpp: lh ? +lh.hpp : null, manual: lh ? lh.manual : false };
+    }) : [];
+    F = {
+      id: h?.id || null,
+      h: h ? { ...h } : { status: "Draft", kode: me()?.gp_kode, dibuat_oleh: me()?.id, dibuat_nama: me()?.nama, revisi: 0, moda: "laut", berat_volume: true, asuransi: null, tujuan: "",
+        biaya_insentif: 0, biaya_instalasi: 0, biaya_lain: 0 },
+      lines,
+      logs: [],
+    };
+    prefillHpp();
+    renderForm();
+    mForm.hidden = false;
+    if (F.id) loadLogs(F.id);
+  }
+
+  // Barang yang belum punya HPP (mis. GP buatan MRP) diisi rata-rata stok bila ada; sisanya diisi manual
+  function prefillHpp() {
+    if (!F || !seeHpp() || !canEdit()) return;
+    for (const l of F.lines) {
+      if (l.hpp != null) continue;
+      const hp = st.hpp.get(l.item_no);
+      if (hp && hp.hpp != null) { l.hpp = +hp.hpp; l.manual = false; }
+    }
+  }
+
+  async function loadLogs(id) {
+    const { data } = await sb.from("gp_log").select("*").eq("gp_id", id).order("id", { ascending: false });
+    if (!F || F.id !== id) return;
+    F.logs = data || [];
+    const el = $("#gpfLog");
+    if (el) el.innerHTML = F.logs.length ? F.logs.map((l) => `<li><span class="muted">${fmtDateTime(l.created_at)}</span> · <strong>${esc(l.aksi)}</strong>${l.oleh_nama ? ` · ${esc(l.oleh_nama)}` : ""}${l.catatan ? ` — ${esc(l.catatan)}` : ""}</li>`).join("") : `<li class="muted">Belum ada riwayat.</li>`;
+  }
+
+  const canEdit = () => {
+    if (!F) return false;
+    const s = F.h.status;
+    if (s === "Batal") return false;
+    if (!F.id) return !!me()?.gp_kode;
+    if (isTim()) return true;
+    return F.h.dibuat_oleh === me()?.id && s === "Draft";
+  };
+  const hppEditable = (l) => seeHpp() && canEdit() && (isTim() || l.hpp == null || l.manual);
+  const formItems = () => F.lines.filter((l) => l.kat_berat != null && beratList()[l.kat_berat]).map((l) => ({ k: l.kat_berat, q: l.qty }));
+
+  // biaya otomatis (kirim, packing, asuransi) mengikuti barang & tujuan
+  function hitungBiaya() {
+    const h = F.h;
+    const dpp = F.lines.reduce((a, l) => a + (+l.qty || 0) * (+l.harga_jual || 0), 0);
+    const o = hitungOngkir(formItems(), h.tujuan, h.moda, h.berat_volume !== false);
+    const pk = hitungPacking(formItems());
+    const jabo = h.tujuan === JABO;
+    const asurOn = h.asuransi == null ? !!h.tujuan && !jabo : h.asuransi;
+    return {
+      o, pk, jabo, asurOn,
+      biaya_kirim: o.biaya, biaya_packing: jabo || !h.tujuan ? 0 : pk.total, biaya_asuransi: Math.round(asuransiOf(dpp, asurOn)),
+      biaya_insentif: +h.biaya_insentif || 0, biaya_instalasi: +h.biaya_instalasi || 0, biaya_lain: +h.biaya_lain || 0,
+    };
+  }
+
+  function renderForm() {
+    const h = F.h, ed = canEdit(), see = seeHpp();
+    const dis = ed ? "" : "disabled";
+    const v = (k) => esc(h[k] ?? "");
+    const statusBadge = `<span class="badge ${STATUS[h.status] || "b-gray"}">${esc(h.status)}</span>`;
+    const title = F.id ? `GP ${esc(noGp(h))}` : `GP baru <span class="hint">nomor ${esc(`GP-${h.kode || "?"}-${new Date().getFullYear()}-…`)} terbit saat disimpan</span>`;
+    let banner = "";
+    if (st.boleh && !see) banner = `<div class="gp-fbanner lock">🔒 HPP terkunci. Buka HPP untuk melihat &amp; mengisi HPP${ed ? " dan menyimpan GP" : ""}. <button type="button" class="btn primary sm" data-fact="buka">Buka HPP</button></div>`;
+    else if (!st.boleh) banner = `<div class="gp-fbanner lock">🔒 Kolom HPP estimate &amp; laba kotor diisi Tim Admin setelah GP diajukan.</div>`;
+    if (F.id && !ed && h.status !== "Batal" && !isTim()) banner += `<div class="gp-fbanner">GP sudah diajukan, perubahan dilakukan oleh Tim Admin.</div>`;
+    if (F.id && isTim() && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) banner += `<div class="gp-fbanner warn">GP ini sudah dicetak. Menyimpan perubahan membuat revisi R${(h.revisi || 0) + 1}: versi lama disimpan, GP perlu dicetak &amp; ditandatangani ulang, lalu diserahkan lagi ke Finance.</div>`;
+
+    $("#gpForm").innerHTML = `
+      <header class="modal-head gp-fhead"><h2>${title}</h2>${F.id ? statusBadge : ""}
+        <span class="hint">${F.id ? `Dibuat ${esc(h.dibuat_nama || h.kode)} · ${fmtDateTime(h.created_at)}${h.diproses_nama ? ` · diproses ${esc(h.diproses_nama)}` : ""}` : `Pembuat: ${esc(me()?.nama || "")}`}</span>
+        <button type="button" class="close" data-gclose aria-label="Tutup">✕</button></header>
+      ${banner}
+      <div class="form-grid gp-hgrid">
+        <label class="span2">Name Customer<input name="customer" value="${v("customer")}" ${dis} list="gpDlCust" autocomplete="off" /></label>
+        <label>Project Code<input name="project_code" value="${v("project_code")}" ${dis} /></label>
+        <label>No PO / SPK<input name="no_po" value="${v("no_po")}" ${dis} /></label>
+        <label class="span2">Description<input name="deskripsi" value="${v("deskripsi")}" ${dis} /></label>
+        <label>Termin<input name="termin" value="${v("termin")}" ${dis} placeholder="mis. TOP 30 hari" /></label>
+        <label>Deadline<input name="deadline" type="date" value="${v("deadline")}" ${dis} /></label>
+        <label>Sales<input name="sales" value="${v("sales")}" ${dis} list="gpDlSales" autocomplete="off" /></label>
+        <label>Bendera<input name="bendera" value="${v("bendera")}" ${dis} list="gpDlBendera" /></label>
+        <label>Wapu / Non Wapu<select name="wapu" ${dis}><option value="">–</option>${["Non Wapu", "Wapu"].map((x) => `<option${h.wapu === x ? " selected" : ""}>${x}</option>`).join("")}</select></label>
+        <label>Kurs IDR–USD<input name="kurs" inputmode="decimal" value="${h.kurs ?? ""}" ${dis} /></label>
+      </div>
+      <datalist id="gpDlCust">${[...new Set(st.headers.map((x) => x.customer).filter(Boolean))].map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+      <datalist id="gpDlSales">${[...new Set(st.headers.map((x) => x.sales).filter(Boolean))].map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+      <datalist id="gpDlBendera"><option value="IVP"><option value="KIM"><option value="ISS"><option value="ISP"><option value="MVI"></datalist>
+      ${ed ? `<div class="gp-search"><span aria-hidden="true">🔍</span><input id="gpfSearch" type="search" autocomplete="off" placeholder="Cari barang dari Search Desc, deskripsi, atau No. Item, lalu Enter" aria-controls="gpfSugg" aria-expanded="false" /><ul class="gp-sugg" id="gpfSugg" role="listbox" hidden></ul></div>` : ""}
+      <div class="table-wrap gp-lines-wrap"><table class="gp-lines" id="gpfLines"></table></div>
+      <div class="gp-panels"><div class="gp-panel" id="gpfOps"></div><div class="gp-panel" id="gpfSum"></div></div>
+      <label class="gp-note">Catatan<textarea name="catatan" rows="2" ${dis}>${esc(h.catatan || "")}</textarea></label>
+      <section id="gpfProses"></section>
+      ${F.id ? `<details class="gp-log"><summary>Riwayat</summary><ol id="gpfLog"><li class="muted">Memuat…</li></ol></details>` : ""}
+      <p class="auth-msg" id="gpfMsg" role="alert"></p>
+      <footer class="modal-foot gp-foot" id="gpfFoot"></footer>`;
+    renderLines();
+    renderProses();
+    renderFoot();
+    if (F.logs.length) loadLogs(F.id);
+  }
+
+  function katOptions(cur) {
+    return `<option value="">– tanpa ongkir –</option>` + beratList().map((b, i) => `<option value="${i}"${+cur === i && cur != null ? " selected" : ""}>${esc(b.nama)}</option>`).join("");
+  }
+
+  function renderLines() {
+    const ed = canEdit(), see = seeHpp();
+    const rows = F.lines.map((l, i) => {
+      const it = st.itemMap.get(l.item_no);
+      const stok = it ? +it.stok : null;
+      const sub = (+l.qty || 0) * (+l.harga_jual || 0);
+      const hsub = l.hpp == null ? null : (+l.qty || 0) * l.hpp;
+      const gpu = l.hpp == null ? null : (+l.harga_jual || 0) - l.hpp;
+      const gps = hsub == null ? null : sub - hsub;
+      const hppCell = hppEditable(l)
+        ? `<input class="gp-num hpp${l.hpp == null || l.manual ? " need" : ""}" type="number" min="0" step="1000" data-li="${i}" data-lk="hpp" value="${l.hpp ?? ""}" placeholder="isi HPP" aria-label="HPP baris ${i + 1}" />`
+        : rp(l.hpp);
+      const hppCols = see
+        ? `<td class="num">${hppCell}</td><td class="num">${rp(hsub)}</td><td class="num">${rp(gpu)}</td><td class="num">${rp(gps)}</td><td class="num">${sub && gps != null ? pct(gps / sub) : "–"}</td>`
+        : (i === 0 ? `<td class="gp-locked" colspan="5" rowspan="${F.lines.length}">🔒 ${st.boleh ? "HPP terkunci" : "diisi Tim Admin"}</td>` : "");
+      return `<tr>
+        <td class="num">${i + 1}</td>
+        <td class="gp-item"><b>${esc(l.search_desc || l.item_no || "–")}</b><small>${esc(l.deskripsi || "")}${l.item_no ? ` · ${esc(l.item_no)}` : ""}</small>
+          ${ed ? `<select class="gp-kat" data-li="${i}" data-lk="kat_berat" title="Kategori berat untuk ongkir & packing">${katOptions(l.kat_berat)}</select>`
+               : (l.kat_berat != null && beratList()[l.kat_berat] ? `<small class="muted">Ongkir: ${esc(beratList()[l.kat_berat].nama)}</small>` : "")}</td>
+        <td class="num">${stok == null ? dash : stok > 0 ? nf.format(stok) : `<span class="badge b-orange">tanpa stok</span>`}</td>
+        <td class="num">${ed ? `<input class="gp-num qty" type="number" min="0" step="1" data-li="${i}" data-lk="qty" value="${l.qty}" aria-label="Qty baris ${i + 1}" />` : nf.format(l.qty)}</td>
+        <td class="num">${ed ? `<input class="gp-num price${l.harga_jual ? "" : " need"}" type="number" min="0" step="1000" data-li="${i}" data-lk="harga_jual" value="${l.harga_jual}" aria-label="Harga jual baris ${i + 1}" />` : rp(l.harga_jual)}</td>
+        <td class="num">${rp(sub)}</td>${hppCols}
+        <td>${ed ? `<input class="gp-txt" data-li="${i}" data-lk="note" value="${esc(l.note || "")}" aria-label="Note baris ${i + 1}" />` : esc(l.note || "")}</td>
+        <td>${ed ? `<button type="button" class="gp-del" data-ldel="${i}" aria-label="Hapus baris ${i + 1}">×</button>` : ""}</td>
+      </tr>`;
+    }).join("");
+    const r = ringkas(F.lines, hitungBiaya());
+    $("#gpfLines").innerHTML = `<thead><tr><th class="num">No</th><th>Barang</th><th class="num">Stok</th><th class="num">Qty</th><th class="num">Harga jual / unit</th><th class="num">Sub-total</th>
+      ${see ? `<th class="num">HPP estimate / unit</th><th class="num">HPP sub-total</th><th class="num">Laba kotor / unit</th><th class="num">Laba kotor sub-total</th><th class="num">%GP</th>` : `<th colspan="5">HPP estimate &amp; laba kotor</th>`}
+      <th>Note</th><th></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="13" class="muted">Belum ada barang.${canEdit() ? " Cari dari Search Desc di atas." : ""}</td></tr>`}
+      <tr class="gp-tot"><td colspan="5">Total Packages (DPP)</td><td class="num">${rp(r.dpp)}</td>${see ? `<td></td><td class="num">${rp(r.hppT)}</td><td></td><td class="num">${rp(r.gp)}</td><td class="num">${pct(r.gpPct)}</td>` : `<td colspan="5"></td>`}<td colspan="2"></td></tr></tbody>`;
+    renderPanels();
+  }
+
+  function renderPanels() {
+    const h = F.h, ed = canEdit(), see = seeHpp(), dis = ed ? "" : "disabled";
+    const b = hitungBiaya();
+    const tujuanOpt = `<option value="">– pilih tujuan –</option>` + (st.cfg.tarif || []).map((t) => `<option${t.tujuan === h.tujuan ? " selected" : ""}>${esc(t.tujuan)}</option>`).join("");
+    const o = b.o;
+    const kirimInfo = !h.tujuan ? "pilih tujuan kirim" : o.na ? "tidak ada tarif udara untuk tujuan ini" : !formItems().length ? "belum ada barang dengan kategori berat"
+      : `${b.jabo ? "karton" : "kayu"} · ${nf.format(o.ditagih)} kg ditagih × Rp ${rp(o.tarif)} · ${o.waktu} hari`;
+    const pkInfo = !h.tujuan ? "" : b.jabo ? "tidak perlu untuk Jabodetabek" : `estimasi acuan · ${b.pk.peti} peti · ${nf1.format(b.pk.m3)} m³`;
+    const asInfo = b.asurOn ? `${nf1.format((+st.cfg.asuransi_persen || 0) * 100)}% × DPP, min. Rp ${rp(st.cfg.asuransi_min)}` : b.jabo ? "tidak perlu untuk Jabodetabek" : "tidak diasuransikan";
+    const ops = b.biaya_kirim + b.biaya_packing + b.biaya_asuransi + b.biaya_insentif + b.biaya_instalasi + b.biaya_lain;
+    $("#gpfOps").innerHTML = `<h3>Biaya operasional</h3>
+      <div class="gp-kv"><span>Tujuan kirim</span><span><select data-hk="tujuan" ${dis}>${tujuanOpt}</select></span></div>
+      <div class="gp-kv"><span>Moda</span><span><select data-hk="moda" ${dis}><option value="laut"${h.moda !== "udara" ? " selected" : ""}>Laut / Darat</option><option value="udara"${h.moda === "udara" ? " selected" : ""}>Udara</option></select>
+        <label class="check sm"><input type="checkbox" data-hk="berat_volume" ${h.berat_volume !== false ? "checked" : ""} ${dis} /> berat volume</label></span></div>
+      <div class="gp-kv"><span>Biaya pengiriman<small>${esc(kirimInfo)}</small></span><span>${rp(b.biaya_kirim)}</span></div>
+      <div class="gp-kv"><span>Packing kayu<small>${esc(pkInfo)}</small></span><span>${rp(b.biaya_packing)}</span></div>
+      <div class="gp-kv"><span>Asuransi<small>${esc(asInfo)}</small></span><span><label class="check sm"><input type="checkbox" data-hk="asuransi" ${b.asurOn ? "checked" : ""} ${dis} /> ${rp(b.biaya_asuransi)}</label></span></div>
+      ${[["biaya_insentif", "Cadangan insentif"], ["biaya_instalasi", "Instalasi & teknisi"], ["biaya_lain", "Biaya lain-lain"]].map(([k, lb]) =>
+        `<div class="gp-kv"><span>${lb}</span><span>${ed ? `<input class="gp-num" type="number" min="0" step="10000" data-hk="${k}" value="${+h[k] || 0}" aria-label="${lb}" />` : rp(h[k])}</span></div>`).join("")}
+      <div class="gp-kv total"><span>Total biaya operasional</span><span>${rp(ops)}</span></div>`;
+
+    const r = ringkas(F.lines, b);
+    const batas = +st.cfg.batas_laba_bersih || 0;
+    if (see) {
+      const pill = !F.lines.length ? "" : r.kurang ? `<span class="badge b-orange">${r.kurang} barang belum ada HPP · GP belum final</span>`
+        : r.ceo ? `<span class="badge b-red">Laba bersih ${pct(r.netPct)} &lt; ${pct(batas)} · ajukan ke CEO</span>`
+        : `<span class="badge b-green">Laba bersih ${pct(r.netPct)} ≥ ${pct(batas)} · approval normal</span>`;
+      $("#gpfSum").innerHTML = `<h3>Ringkasan GP</h3>
+        <div class="gp-kv"><span>Total penjualan (DPP)</span><span>${rp(r.dpp)}</span></div>
+        <div class="gp-kv"><span>PPN ${nf1.format((+st.cfg.ppn_persen || 0) * 100)}%</span><span>${rp(r.ppn)}</span></div>
+        <div class="gp-kv"><span>Total HPP estimate</span><span>${rp(r.hppT)}</span></div>
+        <div class="gp-kv"><span>Laba kotor (GP)</span><span>${rp(r.gp)} · ${pct(r.gpPct)}</span></div>
+        <div class="gp-kv"><span>Biaya operasional</span><span>− ${rp(r.ops)}</span></div>
+        <div class="gp-kv total"><span>Laba bersih proyek</span><span>${rp(r.net)}</span></div>
+        <div class="gp-kv"><span>Net GP ÷ Sales · batas ${pct(batas)}</span><span>${pct(r.netPct)}</span></div>
+        <div class="gp-kv"><span>Net GP ÷ COGS</span><span>${pct(r.rCogs)}</span></div>
+        <div class="gp-kv"><span>Net GP ÷ (COGS + Opex)</span><span>${pct(r.rOpex)}</span></div>
+        <div class="gp-kv"><span>… termasuk cost of fund ${nf1.format((+st.cfg.cost_of_fund || 0) * 100)}%</span><span>${pct(r.rCof)}</span></div>
+        <div class="gp-pills">${pill}</div>`;
+    } else {
+      $("#gpfSum").innerHTML = `<h3>Ringkasan</h3>
+        <div class="gp-kv"><span>Total penjualan (DPP)</span><span>${rp(r.dpp)}</span></div>
+        <div class="gp-kv"><span>PPN ${nf1.format((+st.cfg.ppn_persen || 0) * 100)}%</span><span>${rp(r.ppn)}</span></div>
+        <div class="gp-kv total"><span>Total + PPN</span><span>${rp(r.dpp + r.ppn)}</span></div>
+        <div class="gp-kv"><span>Biaya operasional</span><span>${rp(r.ops)}</span></div>
+        <div class="gp-pills"><span class="badge b-purple">${st.boleh ? "Buka HPP untuk melihat laba" : "HPP &amp; laba kotor diisi Tim Admin"}</span></div>`;
+    }
+  }
+
+  function renderProses() {
+    const h = F.h, box = $("#gpfProses");
+    if (!F.id || !["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) { box.innerHTML = ""; return; }
+    const tim = isTim();
+    const cfg = st.cfg;
+    const d = (k) => esc(h[k] || "");
+    const ttdEd = tim && h.status !== "Diserahkan Finance";
+    box.innerHTML = `<div class="gp-proses">
+      <div><h3>Tanda tangan</h3>
+        <div class="gp-ttd-grid">
+          <label>IAM ${cfg.approver_iam ? `<span class="hint">${esc(cfg.approver_iam)}</span>` : ""}<input type="date" name="ttd_iam" value="${d("ttd_iam")}" ${ttdEd ? "" : "disabled"} /></label>
+          <label>DGM / GM <span class="hint">${esc(cfg.approver_dgm || "")}</span><input type="date" name="ttd_dgm" value="${d("ttd_dgm")}" ${ttdEd ? "" : "disabled"} /></label>
+          <label>Director <span class="hint">${esc(cfg.approver_dir || "")}</span><input type="date" name="ttd_dir" value="${d("ttd_dir")}" ${ttdEd ? "" : "disabled"} /></label>
+        </div>
+        ${ttdEd ? `<button type="button" class="btn light" data-fact="ttd">Simpan tanggal TTD</button>` : ""}
+        <p class="hint">Dicetak ${h.tgl_cetak ? fmtDateTime(h.tgl_cetak) : "–"}${h.tgl_signed ? ` · Signed ${fmtDate(h.tgl_signed)}` : ""}</p></div>
+      <div><h3>Serah ke Finance</h3>
+        ${h.status === "Diserahkan Finance" ? `<p>Diserahkan ${fmtDate(h.tgl_serah_finance)} · diterima <strong>${esc(h.penerima_finance)}</strong></p>`
+          : tim && h.status === "Signed" ? `<div class="gp-ttd-grid"><label>Tanggal<input type="date" name="serah_tgl" value="${isoToday()}" /></label><label class="span2">Penerima di Finance<input name="serah_penerima" placeholder="nama penerima" /></label></div>
+            <button type="button" class="btn primary" data-fact="serah">Tandai diserahkan ke Finance</button>`
+          : `<p class="hint">Bisa diisi setelah tanda tangan lengkap (Signed).</p>`}</div></div>`;
+  }
+
+  function renderFoot() {
+    const h = F.h, ed = canEdit(), tim = isTim();
+    const own = h.dibuat_oleh === me()?.id;
+    const btn = [];
+    btn.push(`<button type="button" class="btn light" data-gclose>Tutup</button>`);
+    if (F.id && isAdmin()) btn.push(`<button type="button" class="btn light danger" data-fact="hapus">Hapus</button>`);
+    if (F.id && h.status !== "Batal" && h.status !== "Diserahkan Finance" && (tim || (own && ["Draft", "Diajukan"].includes(h.status)))) btn.push(`<button type="button" class="btn light danger" data-fact="batal">Batalkan GP</button>`);
+    if (F.id && tim && ["Diajukan", "Diproses Admin"].includes(h.status)) btn.push(`<button type="button" class="btn light" data-fact="kembalikan">Kembalikan ke pembuat</button>`);
+    if (ed) {
+      if (!F.id || h.status === "Draft") {
+        btn.push(`<button type="button" class="btn light" data-fact="simpan">Simpan draft</button>`);
+        btn.push(`<button type="button" class="btn primary" data-fact="ajukan">Simpan &amp; ajukan ke Tim Admin</button>`);
+      } else {
+        const rev = ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status);
+        btn.push(`<button type="button" class="btn light" data-fact="simpan">${rev ? `Simpan revisi R${(h.revisi || 0) + 1}` : "Simpan"}</button>`);
+        btn.push(`<button type="button" class="btn primary" data-fact="cetak">${rev ? "Simpan revisi &amp; cetak" : "Simpan &amp; cetak PDF"}</button>`);
+      }
+    }
+    if (F.id && tim && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) btn.push(`<button type="button" class="btn light" data-fact="cetakulang">🖨 Cetak ulang (tanpa perubahan)</button>`);
+    $("#gpfFoot").innerHTML = btn.join("");
+  }
+
+  // ---------- Event form ----------
+  function readHeaderFields() {
+    const f = $("#gpForm");
+    for (const k of ["customer", "project_code", "no_po", "deskripsi", "termin", "deadline", "sales", "bendera", "wapu", "kurs", "catatan"]) {
+      const el = f.elements[k];
+      if (el) F.h[k] = el.value;
+    }
+  }
+
+  $("#gpForm").addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.dataset.lk) {
+      const l = F.lines[+t.dataset.li]; const k = t.dataset.lk;
+      if (k === "note") l.note = t.value;
+      else if (k === "kat_berat") l.kat_berat = t.value === "" ? null : +t.value;
+      else if (k === "hpp") { l.hpp = t.value === "" ? null : Math.max(0, +t.value || 0); const it = st.hpp.get(l.item_no); l.manual = !(it && it.hpp != null && +it.hpp === l.hpp); }
+      else l[k] = Math.max(0, +t.value || 0);
+      if (k !== "note") { readHeaderFields(); renderLines(); }
+      return;
+    }
+    if (t.dataset.hk) {
+      const k = t.dataset.hk;
+      if (k === "tujuan") { F.h.tujuan = t.value; F.h.asuransi = null; }
+      else if (k === "moda") F.h.moda = t.value;
+      else if (k === "berat_volume") F.h.berat_volume = t.checked;
+      else if (k === "asuransi") F.h.asuransi = t.checked;
+      else F.h[k] = Math.max(0, +t.value || 0);
+      readHeaderFields();
+      renderPanels();
+    }
+  });
+  $("#gpForm").addEventListener("click", (e) => {
+    const del = e.target.closest("[data-ldel]");
+    if (del) { readHeaderFields(); F.lines.splice(+del.dataset.ldel, 1); renderLines(); return; }
+    const a = e.target.closest("[data-fact]")?.dataset.fact;
+    if (!a) return;
+    readHeaderFields();
+    if (a === "buka") return openBuka(() => { if (!F) return; if (F.id) openForm(F.id); else { prefillHpp(); renderForm(); } });
+    if (a === "simpan") return simpan({});
+    if (a === "ajukan") return simpan({ ajukan: true });
+    if (a === "cetak") return simpan({ cetak: true });
+    if (a === "cetakulang") return cetak(F.id);
+    if (a === "batal" || a === "kembalikan") return aksiStatus(a);
+    if (a === "ttd") return simpanTtd();
+    if (a === "serah") return serah();
+    if (a === "hapus") return hapus();
+  });
+  $("#gpForm").addEventListener("submit", (e) => e.preventDefault());
+
+  // ---------- Pencarian Search Desc ----------
+  let sRes = [], sAct = 0;
+  function cariItem(q) {
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return [];
+    const out = [];
+    for (const it of st.items) {
+      const hay = `${it.search_desc || ""} ${it.deskripsi || ""} ${it.no}`.toLowerCase();
+      if (terms.every((t) => hay.includes(t))) {
+        const sd = (it.search_desc || "").toLowerCase();
+        out.push({ it, score: (sd.startsWith(terms[0]) ? 0 : sd.includes(terms[0]) ? 1 : 2) - (+it.stok > 0 ? 0.5 : 0) });
+      }
+    }
+    return out.sort((a, b) => a.score - b.score).slice(0, 12).map((x) => x.it);
+  }
+  function renderSugg() {
+    const inp = $("#gpfSearch"), ul = $("#gpfSugg");
+    if (!inp || !ul) return;
+    const q = inp.value.trim();
+    if (!q) { ul.hidden = true; inp.setAttribute("aria-expanded", "false"); return; }
+    sRes = cariItem(q);
+    sAct = Math.min(sAct, Math.max(0, sRes.length - 1));
+    const see = seeHpp();
+    ul.innerHTML = sRes.length ? sRes.map((it, i) => {
+      const hp = st.hpp.get(it.no);
+      const meta = `${+it.stok > 0 ? `stok ${nf.format(it.stok)}` : "tanpa stok"}${see ? ` · HPP ${hp && hp.hpp != null ? rp(hp.hpp) : "isi manual"}` : ""}`;
+      return `<li><button type="button" role="option" data-sno="${esc(it.no)}" class="${i === sAct ? "act" : ""}"><span class="sd">${esc(it.search_desc || it.no)}</span><span class="ds">${esc(it.deskripsi || "")}</span><span class="mt">${meta}</span></button></li>`;
+    }).join("") : `<li class="empty">${st.items.length ? "Tidak ada barang yang cocok." : "Data item belum diunggah Tim Admin."}</li>`;
+    ul.hidden = false; inp.setAttribute("aria-expanded", "true");
+  }
+  function addItem(no) {
+    const it = st.itemMap.get(no); if (!it) return;
+    readHeaderFields();
+    const hp = st.hpp.get(no);
+    const auto = seeHpp() && hp && hp.hpp != null;
+    F.lines.push({ item_no: it.no, search_desc: it.search_desc, deskripsi: it.deskripsi, qty: 1, harga_jual: 0, kat_berat: it.kat_berat, note: "",
+      hpp: auto ? +hp.hpp : null, manual: false });
+    const inp = $("#gpfSearch"); inp.value = ""; $("#gpfSugg").hidden = true;
+    renderLines();
+    const price = $$("#gpfLines input.price"); price[price.length - 1]?.focus();
+  }
+  $("#gpForm").addEventListener("input", (e) => { if (e.target.id === "gpfSearch") { sAct = 0; renderSugg(); } });
+  $("#gpForm").addEventListener("keydown", (e) => {
+    if (e.target.id !== "gpfSearch") { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); e.target.blur(); } return; }
+    const ul = $("#gpfSugg");
+    if (e.key === "Enter") { e.preventDefault(); if (!ul.hidden && sRes[sAct]) addItem(sRes[sAct].no); return; }
+    if (ul.hidden) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); sAct = Math.min(sAct + 1, sRes.length - 1); renderSugg(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); sAct = Math.max(sAct - 1, 0); renderSugg(); }
+    else if (e.key === "Escape") { e.stopPropagation(); ul.hidden = true; }
+  });
+  $("#gpForm").addEventListener("mousedown", (e) => { const b = e.target.closest("[data-sno]"); if (b) { e.preventDefault(); addItem(b.dataset.sno); } });
+  $("#gpForm").addEventListener("focusout", (e) => { if (e.target.id === "gpfSearch") setTimeout(() => { const ul = $("#gpfSugg"); if (ul) ul.hidden = true; }, 150); });
+
+  // ---------- Simpan & aksi ----------
+  const fmsg = (t, kind = "err") => { const el = $("#gpfMsg"); if (el) { el.textContent = t || ""; el.className = `auth-msg ${t ? kind : ""}`; } };
+  function busy(on) { $$("#gpfFoot button, #gpfProses button").forEach((b) => (b.disabled = on)); }
+
+  async function simpan({ ajukan = false, cetak: andCetak = false }) {
+    fmsg("");
+    if (st.boleh && !seeHpp()) return fmsg("HPP terkunci. Klik Buka HPP dulu, lalu simpan.");
+    if (!F.lines.length && (ajukan || andCetak)) return fmsg("Tambahkan minimal 1 barang.");
+    if (ajukan && F.lines.some((l) => !(+l.harga_jual > 0))) return fmsg("Isi harga jual semua barang sebelum mengajukan.");
+    if (andCetak && F.lines.some((l) => l.hpp == null)) return fmsg("Lengkapi HPP semua barang sebelum mencetak.");
+    const rev = F.id && isTim() && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(F.h.status);
+    if (rev && !confirm(`Simpan sebagai revisi R${(F.h.revisi || 0) + 1}? Versi lama disimpan, GP perlu dicetak & ditandatangani ulang, lalu diserahkan lagi ke Finance.`)) return;
+    const b = hitungBiaya();
+    const h = F.h;
+    const payload = {
+      id: F.id, customer: h.customer, project_code: h.project_code, deskripsi: h.deskripsi, termin: h.termin, deadline: h.deadline || "",
+      sales: h.sales, no_po: h.no_po, bendera: h.bendera, wapu: h.wapu, kurs: h.kurs === "" || h.kurs == null ? "" : String(P.num(h.kurs)),
+      tujuan: h.tujuan, moda: h.moda || "laut", berat_volume: h.berat_volume !== false, asuransi: h.asuransi,
+      biaya_kirim: b.biaya_kirim, biaya_packing: b.biaya_packing, biaya_asuransi: b.biaya_asuransi,
+      biaya_insentif: b.biaya_insentif, biaya_instalasi: b.biaya_instalasi, biaya_lain: b.biaya_lain, berat_ditagih: b.o.ditagih || "",
+      catatan: h.catatan,
+      lines: F.lines.map((l) => ({ item_no: l.item_no, search_desc: l.search_desc, deskripsi: l.deskripsi, qty: +l.qty || 0, harga_jual: +l.harga_jual || 0,
+        kat_berat: l.kat_berat, note: l.note, ...(seeHpp() ? { hpp: l.hpp, manual: !!l.manual } : {}) })),
+    };
+    busy(true);
+    const { data, error } = await sb.rpc("gp_simpan", { p: payload });
+    if (error) { busy(false); return fmsg(authError(error)); }
+    let label = `${data.no_gp}${data.revisi ? `-R${data.revisi}` : ""}`;
+    if (ajukan) {
+      const r = await sb.rpc("gp_aksi", { p_id: data.id, p_aksi: "ajukan", p_data: {} });
+      if (r.error) { busy(false); await load(); openForm(data.id); return fmsg(`Tersimpan, tapi gagal diajukan: ${authError(r.error)}`); }
+      toast(`${label} diajukan ke Tim Admin.`);
+    } else toast(`${label} tersimpan.`);
+    mForm.hidden = true;
+    await load();
+    if (andCetak) await cetak(data.id);
+  }
+
+  async function aksiStatus(aksi) {
+    const tanya = { batal: "Batalkan GP ini? Nomor tetap tercatat dengan status Batal.", kembalikan: "Kembalikan GP ke pembuat untuk diperbaiki?" }[aksi];
+    if (!confirm(tanya)) return;
+    const catatan = aksi === "kembalikan" ? (prompt("Catatan untuk pembuat (opsional):") || "") : (prompt("Alasan pembatalan (opsional):") || "");
+    busy(true);
+    const { error } = await sb.rpc("gp_aksi", { p_id: F.id, p_aksi: aksi, p_data: { catatan } });
+    busy(false);
+    if (error) return fmsg(authError(error));
+    toast(aksi === "batal" ? "GP dibatalkan." : "GP dikembalikan ke pembuat.");
+    mForm.hidden = true;
+    load();
+  }
+
+  async function simpanTtd() {
+    const f = $("#gpForm").elements;
+    busy(true);
+    const { data, error } = await sb.rpc("gp_aksi", { p_id: F.id, p_aksi: "ttd", p_data: { iam: f.ttd_iam.value, dgm: f.ttd_dgm.value, dir: f.ttd_dir.value } });
+    busy(false);
+    if (error) return fmsg(authError(error));
+    toast(data.status === "Signed" ? "Tanda tangan lengkap · status Signed." : "Tanggal tanda tangan disimpan.");
+    const id = F.id; await load(); openForm(id);
+  }
+
+  async function serah() {
+    const f = $("#gpForm").elements;
+    const penerima = f.serah_penerima.value.trim();
+    if (!penerima) return fmsg("Isi nama penerima di Finance.");
+    busy(true);
+    const { error } = await sb.rpc("gp_aksi", { p_id: F.id, p_aksi: "serah", p_data: { tanggal: f.serah_tgl.value, penerima } });
+    busy(false);
+    if (error) return fmsg(authError(error));
+    toast("GP tercatat diserahkan ke Finance.");
+    mForm.hidden = true;
+    load();
+  }
+
+  async function hapus() {
+    if (!confirm(`Hapus permanen ${noGp(F.h)} beserta barang & riwayatnya? Nomor tidak dipakai ulang. Untuk pembatalan biasa, pakai Batalkan GP.`)) return;
+    const { error } = await sb.from("gp_header").delete().eq("id", F.id);
+    if (error) return fmsg(authError(error));
+    toast("GP dihapus.");
+    mForm.hidden = true;
+    load();
+  }
+
+  // =====================================================================
+  // CETAK (PDF lewat dialog print browser)
+  // =====================================================================
+  async function cetak(id) {
+    if (!seeHpp()) { toast("Buka HPP dulu untuk mencetak.", "err"); return; }
+    const h0 = st.headers.find((x) => x.id === id);
+    if (!h0) return;
+    const { error } = await sb.rpc("gp_aksi", { p_id: id, p_aksi: "cetak", p_data: {} });
+    if (error) { toast(authError(error), "err"); return; }
+    await load();
+    const h = st.headers.find((x) => x.id === id);
+    const g = enrich(h);
+    printBox.innerHTML = printHtml(g);
+    document.body.classList.add("gp-printing");
+    const done = () => { document.body.classList.remove("gp-printing"); window.removeEventListener("afterprint", done); };
+    window.addEventListener("afterprint", done);
+    setTimeout(() => { window.print(); setTimeout(done, 1000); }, 50);
+  }
+
+  function printHtml(g) {
+    const cfg = st.cfg, r = g.r;
+    const lines = [...g.lines].sort((a, b) => a.urut - b.urut);
+    const f = [
+      ["Name Customer", g.customer], ["Project Code", g.project_code], ["Tgl Approval GP", g.tgl_signed ? fmtDate(g.tgl_signed) : ""], ["Bendera", g.bendera],
+      ["Description", g.deskripsi], ["Termin", g.termin], ["Tgl Revisi GP", g.tgl_revisi ? fmtDate(g.tgl_revisi) : ""], ["Wapu/Non Wapu", g.wapu],
+      ["Sales", g.sales], ["Deadline", g.deadline ? fmtDate(g.deadline) : ""], ["No PO/SPK", g.no_po], ["Kurs IDR–USD", g.kurs ? rp(g.kurs) : ""],
+      ["Tujuan kirim", g.tujuan], ["Moda", g.moda === "udara" ? "Udara" : "Laut / Darat"], ["Dibuat oleh", `${g.kode} · ${g.dibuat_nama || ""}`], ["HPP per", cfg.ledger_tanggal ? `${fmtDate(cfg.ledger_tanggal)} (rata-rata stok)` : ""],
+    ];
+    const ops = [["Biaya pengiriman", g.biaya_kirim, g.tujuan ? `${g.tujuan}${g.berat_ditagih ? `, ${nf.format(g.berat_ditagih)} kg` : ""}` : ""], ["Packing kayu", g.biaya_packing], ["Asuransi", g.biaya_asuransi],
+      ["Cadangan insentif", g.biaya_insentif], ["Instalasi & teknisi", g.biaya_instalasi], ["Biaya lain-lain", g.biaya_lain]];
+    const sign = [["Dibuat oleh", g.kode], ["Diperiksa", "Tim Admin"], ["IAM", cfg.approver_iam || ""], ["DGM / GM", cfg.approver_dgm || ""], ["Director", cfg.approver_dir || ""]];
+    return `<div class="gpp">
+      <div class="gpp-head"><div><h1>GP CALCULATION</h1><div class="gpp-mute">${g.bendera ? `Bendera: ${esc(g.bendera)}` : ""}</div></div>
+        <div class="gpp-no"><b>${esc(noGp(g))}</b><span>Revisi ${g.revisi} · ${esc(g.status)}</span></div></div>
+      <div class="gpp-fields">${f.map(([k, v]) => `<div><span>${k}</span><span>${esc(v || "")}</span></div>`).join("")}</div>
+      <table class="gpp-t"><thead>
+        <tr><th rowspan="2">No</th><th rowspan="2">Search Desc.</th><th rowspan="2">Description</th><th rowspan="2">Qty</th><th colspan="2">Harga Jual</th><th colspan="2">HPP (Estimate)</th><th colspan="2">Laba Kotor (GP)</th><th rowspan="2">%GP</th><th rowspan="2">Note</th></tr>
+        <tr><th>Unit</th><th>Sub-total</th><th>Unit</th><th>Sub-total</th><th>Unit</th><th>Sub-total</th></tr></thead>
+        <tbody>${lines.map((l, i) => {
+          const sub = l.qty * l.harga_jual, hs = l.hpp == null ? null : l.qty * l.hpp, gp = hs == null ? null : sub - hs;
+          return `<tr><td class="c">${i + 1}</td><td>${esc(l.search_desc || l.item_no || "")}</td><td>${esc(l.deskripsi || "")}</td><td class="n">${nf.format(l.qty)}</td>
+            <td class="n">${rp(l.harga_jual)}</td><td class="n">${rp(sub)}</td><td class="n">${rp(l.hpp)}</td><td class="n">${rp(hs)}</td>
+            <td class="n">${l.hpp == null ? "–" : rp(l.harga_jual - l.hpp)}</td><td class="n">${rp(gp)}</td><td class="n">${sub && gp != null ? pct(gp / sub) : "–"}</td><td>${esc(l.note || "")}</td></tr>`;
+        }).join("")}
+          <tr class="b"><td colspan="5">Total Packages (DPP)</td><td class="n">${rp(r.dpp)}</td><td></td><td class="n">${rp(r.hppT)}</td><td></td><td class="n">${rp(r.gp)}</td><td class="n">${pct(r.gpPct)}</td><td></td></tr>
+          <tr class="b"><td colspan="5">Total + PPN ${nf1.format((+cfg.ppn_persen || 0) * 100)}%</td><td class="n">${rp(r.dpp + r.ppn)}</td><td colspan="6"></td></tr>
+        </tbody></table>
+      <div class="gpp-bottom">
+        <div><h4>Resume ratios Net GP to</h4>
+          <div class="gpp-kv"><span>Sales</span><span>${pct(r.netPct)}</span></div>
+          <div class="gpp-kv"><span>COGS</span><span>${pct(r.rCogs)}</span></div>
+          <div class="gpp-kv"><span>COGS + Operating exp.</span><span>${pct(r.rOpex)}</span></div>
+          <div class="gpp-kv"><span>COGS + Operating exp. (inc. cost of fund ${nf1.format((+cfg.cost_of_fund || 0) * 100)}%)</span><span>${pct(r.rCof)}</span></div></div>
+        <div><h4>Biaya operasional</h4>
+          ${ops.map(([k, v, x]) => `<div class="gpp-kv"><span>${k}${x ? ` <i>(${esc(x)})</i>` : ""}</span><span>${rp(v)}</span></div>`).join("")}
+          <div class="gpp-kv b"><span>Operational Cost, Total</span><span>${rp(r.ops)}</span></div>
+          <div class="gpp-kv b"><span>Laba Bersih Proyek / Net Profit Project</span><span>${rp(r.net)}</span></div></div>
+      </div>
+      <div class="gpp-sign"><div class="gpp-sign-t">Approved By,</div>
+        <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(() => "<td></td>").join("")}</tr>
+        <tr class="n">${sign.map(([, v]) => `<td>${esc(v || "")} · tgl: ________</td>`).join("")}</tr></table></div>
+      <table class="gpp-fin"><tr><th>Diterima Finance</th><td>Nama: ______________________</td><td>Tanggal: ____________</td><td>Paraf:</td></tr></table>
+      <div class="gpp-foot"><span>Dicetak dari WM Admin · ${fmtDateTime(new Date().toISOString())} · ${esc(me()?.nama || "")}</span><span>${g.revisi ? `Revisi R${g.revisi} menggantikan versi sebelumnya` : "Revisi berikutnya dicetak dengan nomor -R1 dan wajib TTD ulang"}</span></div>
+    </div>`;
+  }
+
+  // =====================================================================
+  // PASSWORD HPP
+  // =====================================================================
+  let afterBuka = null;
+  function openBuka(cb) {
+    afterBuka = cb || null;
+    $("#gpBukaForm").reset();
+    $("#gpBukaMsg").textContent = "";
+    mBuka.hidden = false;
+    setTimeout(() => $("#gpBukaForm").elements.pw.focus(), 0);
+  }
+  $("#gpBukaForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pw = e.target.elements.pw.value;
+    const btn = $("#gpBukaForm button[type=submit]"); btn.disabled = true;
+    const { data, error } = await sb.rpc("gp_buka_hpp", { p_password: pw });
+    btn.disabled = false;
+    e.target.elements.pw.value = "";
+    if (error || !data?.ok) {
+      const el = $("#gpBukaMsg"); el.textContent = error ? authError(error) : data.pesan; el.className = "auth-msg err";
+      return;
+    }
+    mBuka.hidden = true;
+    toast("HPP terbuka.");
+    await load();
+    const cb = afterBuka; afterBuka = null;
+    if (cb) cb();
+  });
+  async function kunci() {
+    await sb.rpc("gp_kunci_hpp");
+    st.terbuka = null; clearHpp();
+    toast("HPP dikunci.");
+    render();
+  }
+
+  function openPass() {
+    $("#gpPassForm").reset();
+    $("#gpPassMsg").textContent = "";
+    $("#gpPassLamaWrap").hidden = !st.passwordAda;
+    $("#gpPassInfo").textContent = st.passwordAda
+      ? "Mengganti password HPP mengunci HPP di semua akun; semua perlu memasukkan password baru. Bagikan password baru hanya ke HS, ADV, dan Tim Admin."
+      : "Buat password HPP. Password ini dibutuhkan HS, ADV, dan Tim Admin untuk membuka HPP. Akun MRP tetap tidak bisa melihat HPP walau tahu password ini.";
+    mPass.hidden = false;
+  }
+  $("#gpPassForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    const m = (t, k = "err") => { const el = $("#gpPassMsg"); el.textContent = t; el.className = `auth-msg ${k}`; };
+    if (f.baru.value.length < 8 || !/[A-Za-z]/.test(f.baru.value) || !/\d/.test(f.baru.value)) return m("Password HPP minimal 8 karakter dan berisi huruf & angka.");
+    if (f.baru.value !== f.baru2.value) return m("Ulangi password tidak sama.");
+    if (st.passwordAda && !f.lama.value) return m("Isi password lama (password HPP lama atau password login Anda).");
+    const { error } = await sb.rpc("gp_set_password_hpp", { p_lama: f.lama.value || null, p_baru: f.baru.value });
+    if (error) return m(authError(error));
+    e.target.reset();
+    mPass.hidden = true;
+    toast("Password HPP tersimpan. HPP terbuka di akun Anda.");
+    load();
+  });
+
+  // =====================================================================
+  // KALKULATOR ONGKIR (mandiri)
+  // =====================================================================
+  const K = { items: [{ k: 2, q: 1 }], tujuan: "", moda: "laut", vol: true };
+  function openOngkir() {
+    if (!st.cfg) return;
+    if (!K.tujuan) K.tujuan = (st.cfg.tarif[0] || {}).tujuan || "";
+    renderOngkir();
+    mOngkir.hidden = false;
+  }
+  function renderOngkir() {
+    const B = beratList();
+    const r = hitungOngkir(K.items, K.tujuan, K.moda, K.vol);
+    const pk = hitungPacking(K.items);
+    $("#gpOngkirBody").innerHTML = `<div class="gp-calc">
+      <div class="gp-calc-ctl">
+        <span class="lbl">Barang (berat packing kayu · berat karton)</span>
+        ${K.items.map((it, i) => `<div class="gp-calc-row"><select data-ki="${i}" data-kk="k">${B.map((b, j) => `<option value="${j}"${j === it.k ? " selected" : ""}>${esc(b.nama)} · ${nf1.format(b.kayu)} / ${nf1.format(b.karton)} kg</option>`).join("")}</select>
+          <input type="number" min="0" step="1" value="${it.q}" data-ki="${i}" data-kk="q" aria-label="Jumlah unit" /><button type="button" class="gp-del" data-kdel="${i}" aria-label="Hapus">×</button></div>`).join("")}
+        <div><button type="button" class="btn light" data-kadd>＋ Tambah barang</button></div>
+        <label class="lbl">Tujuan<select data-kh="tujuan">${(st.cfg.tarif || []).map((t) => `<option${t.tujuan === K.tujuan ? " selected" : ""}>${esc(t.tujuan)}</option>`).join("")}</select></label>
+        <div class="gp-radio"><label><input type="radio" name="gpkm" value="laut" ${K.moda === "laut" ? "checked" : ""} data-kh="moda" /> Laut / Darat</label><label><input type="radio" name="gpkm" value="udara" ${K.moda === "udara" ? "checked" : ""} data-kh="moda" /> Udara</label></div>
+        <label class="check"><input type="checkbox" data-kh="vol" ${K.vol ? "checked" : ""} /> Hitung berat volume (P×L×T ÷ 4.000 laut/darat, ÷ 6.000 udara)</label>
+      </div>
+      <div class="gp-calc-res">${r.na ? `<div class="hint">${esc(K.tujuan)}</div><div class="big">n/a</div><p class="hint">Tidak ada tarif udara untuk tujuan ini. Pilih Laut / Darat.</p>`
+        : `<div class="hint">${esc(K.tujuan)} · zona ${esc(r.t.zona)} · ${K.moda === "udara" ? "Udara" : "Laut / Darat"}</div>
+        <div class="big">Rp ${rp(r.biaya)}</div><div class="hint">Estimasi ${esc(r.waktu)} hari · konfirmasi ke ekspedisi sebelum penawaran final</div>
+        <div class="gp-kv"><span>Packing</span><span>${r.jabo ? "Karton (Jabodetabek)" : "Kayu"}</span></div>
+        <div class="gp-kv"><span>Berat aktual</span><span>${nf1.format(r.aktual)} kg</span></div>
+        <div class="gp-kv"><span>Berat volume</span><span>${r.vol ? `${nf1.format(r.volume)} kg` : "tidak dihitung"}</span></div>
+        <div class="gp-kv"><span>Minimum charge</span><span>${r.min} kg</span></div>
+        <div class="gp-kv total"><span>Berat ditagih</span><span>${nf.format(r.ditagih)} kg × Rp ${rp(r.tarif)}</span></div>
+        ${r.jabo ? `<p class="hint">Jabodetabek: tanpa packing kayu dan tanpa asuransi.</p>` : `<div class="gp-kv"><span>Estimasi packing kayu<small>${pk.peti} peti · ${nf1.format(pk.m3)} m³</small></span><span>Rp ${rp(pk.total)}</span></div>`}`}
+      </div></div>
+      <div class="table-wrap gp-calc-tbl"><table><thead><tr><th>Tujuan</th><th>Zona</th><th>Packing</th><th class="num">Laut/Darat (Rp)</th><th>Waktu</th><th class="num">Udara (Rp)</th><th>Waktu</th></tr></thead>
+        <tbody>${(st.cfg.tarif || []).map((t) => { const l = hitungOngkir(K.items, t.tujuan, "laut", K.vol), u = hitungOngkir(K.items, t.tujuan, "udara", K.vol);
+          return `<tr data-ktuj="${esc(t.tujuan)}" class="${t.tujuan === K.tujuan ? "sel" : ""}"><td>${esc(t.tujuan)}</td><td>${esc(t.zona)}</td><td>${t.tujuan === JABO ? "Karton" : "Kayu"}</td><td class="num">${rp(l.biaya)}</td><td>${esc(t.waktu)} hr</td><td class="num">${u.na ? "n/a" : rp(u.biaya)}</td><td>${u.na ? "–" : `${esc(t.waktu_udara)} hr`}</td></tr>`; }).join("")}</tbody></table></div>`;
+  }
+  $("#gpOngkirBody").addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.dataset.kk) K.items[+t.dataset.ki][t.dataset.kk] = t.dataset.kk === "k" ? +t.value : Math.max(0, +t.value || 0);
+    else if (t.dataset.kh === "tujuan") K.tujuan = t.value;
+    else if (t.dataset.kh === "moda") K.moda = t.value;
+    else if (t.dataset.kh === "vol") K.vol = t.checked;
+    renderOngkir();
+  });
+  $("#gpOngkirBody").addEventListener("click", (e) => {
+    if (e.target.closest("[data-kadd]")) { K.items.push({ k: 0, q: 1 }); renderOngkir(); return; }
+    const d = e.target.closest("[data-kdel]"); if (d) { K.items.splice(+d.dataset.kdel, 1); renderOngkir(); return; }
+    const tr = e.target.closest("tr[data-ktuj]"); if (tr) { K.tujuan = tr.dataset.ktuj; renderOngkir(); }
+  });
+
+  // =====================================================================
+  // UNGGAH ITEM LIST / ITEM LEDGER (Tim Admin)
+  // =====================================================================
+  const XLSX_SRC = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+  function loadXlsx() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement("script");
+      sc.src = XLSX_SRC;
+      sc.onload = () => resolve(window.XLSX);
+      sc.onerror = () => reject(new Error("Library Excel gagal dimuat. Cek koneksi internet lalu coba lagi."));
+      document.head.appendChild(sc);
+    });
+  }
+  let U = null; // hasil baca file
+  function openUnggah() {
+    U = null;
+    renderUnggah();
+    mUnggah.hidden = false;
+  }
+  function renderUnggah(msgText = "", kind = "err") {
+    const c = st.cfg || {};
+    let prev = "";
+    if (U) {
+      const parts = [];
+      if (U.items) {
+        const baru = U.items.filter((i) => !st.itemMap.has(i.no)).length;
+        const kat = U.items.filter((i) => i.kat_berat != null).length;
+        parts.push(`<div class="gp-up-card"><h3>Item list <span class="hint">sheet "${esc(U.itemSheet)}"</span></h3>
+          <div class="gp-kv"><span>Item terbaca (yang Blocked dilewati)</span><span>${nf.format(U.items.length)}</span></div>
+          <div class="gp-kv"><span>Item baru</span><span>${nf.format(baru)}</span></div>
+          <div class="gp-kv"><span>Sudah ada (diperbarui)</span><span>${nf.format(U.items.length - baru)}</span></div>
+          <div class="gp-kv"><span>Kategori berat terdeteksi otomatis</span><span>${nf.format(kat)}</span></div>
+          <p class="hint">Search Desc, deskripsi, kategori & merek diperbarui. Unit Cost di item card tidak dipakai.</p>
+          <button type="button" class="btn primary" data-uact="item">Simpan item list</button></div>`);
+      }
+      if (U.ledger) {
+        const L = U.ledger, stok = L.filter((x) => x.qty > 0);
+        const valid = stok.filter((x) => x.nilai / x.qty > 1);
+        let cmp = "";
+        if (seeHpp() && st.hpp.size) {
+          const nb = new Map(stok.map((x) => [x.no, x]));
+          const baruStok = stok.filter((x) => !st.hpp.has(x.no)).length;
+          const habis = [...st.hpp.keys()].filter((k) => !nb.has(k)).length;
+          const berubah = stok.filter((x) => { const o = st.hpp.get(x.no); const n = x.nilai / x.qty; return o && o.hpp != null && n > 1 && Math.abs(n - o.hpp) / o.hpp > 0.1; });
+          U.ringkasan = { baru_berstok: baruStok, habis, berubah_10: berubah.length };
+          cmp = `<div class="gp-kv total"><span>Dibanding data ${c.ledger_tanggal ? fmtDate(c.ledger_tanggal) : "sebelumnya"}</span><span></span></div>
+            <div class="gp-kv"><span>Item baru ber-stok</span><span>${baruStok}</span></div>
+            <div class="gp-kv"><span>Stok habis</span><span>${habis}</span></div>
+            <div class="gp-kv"><span>HPP berubah &gt; 10%</span><span>${berubah.length}</span></div>
+            ${berubah.length ? `<details><summary class="hint">Lihat daftar</summary><ul class="gp-up-list">${berubah.slice(0, 50).map((x) => { const o = st.hpp.get(x.no); const it = st.itemMap.get(x.no);
+              return `<li>${esc(it?.search_desc || x.no)}: ${rp(o.hpp)} → ${rp(x.nilai / x.qty)}</li>`; }).join("")}</ul></details>` : ""}`;
+        } else U.ringkasan = {};
+        parts.push(`<div class="gp-up-card"><h3>Item ledger <span class="hint">sheet "${esc(U.ledgerSheet)}"</span></h3>
+          <div class="gp-kv"><span>Item terbaca</span><span>${nf.format(L.length)}</span></div>
+          <div class="gp-kv"><span>Item ber-stok</span><span>${nf.format(stok.length)} item · ${nf.format(stok.reduce((a, x) => a + x.qty, 0))} unit</span></div>
+          <div class="gp-kv"><span>HPP rata-rata valid</span><span>${nf.format(valid.length)}</span></div>
+          <div class="gp-kv"><span>Nilai sisa ≤ Rp 1 (dianggap tanpa HPP)</span><span>${nf.format(stok.length - valid.length)}</span></div>
+          ${cmp}
+          <p class="hint">HPP = nilai sisa ÷ qty sisa per item. Data stok &amp; HPP lama diganti seluruhnya; GP yang sudah tersimpan tidak berubah.</p>
+          ${seeHpp() ? `<button type="button" class="btn primary" data-uact="ledger">Simpan item ledger (ganti data lama)</button>`
+            : `<p class="gp-fbanner lock">🔒 Buka HPP dulu untuk menyimpan item ledger. <button type="button" class="btn primary sm" data-uact="buka">Buka HPP</button></p>`}</div>`);
+      }
+      if (!U.items && !U.ledger) parts.push(`<p class="auth-msg err">File tidak dikenali. Butuh sheet item list (kolom No., Search Description, Description) atau item ledger (kolom No. Item / Row Labels, Remaining Quantity, Cost Amount Remaining).</p>`);
+      prev = `<div class="gp-up-grid">${parts.join("")}</div>`;
+    }
+    $("#gpUnggahBody").innerHTML = `
+      <div class="form-grid three">
+        <label class="span2">File Excel (.xlsx)<input type="file" id="gpUpFile" accept=".xlsx,.xls,.xlsm" /></label>
+        <label>Tanggal data<input type="date" id="gpUpTgl" value="${esc(U?.tanggal || isoToday())}" /></label>
+      </div>
+      <p class="hint">Satu file boleh berisi item list dan item ledger sekaligus (seperti file Form GP). Sistem mengenali sheet dari judul kolomnya. File Excel tidak disimpan; yang disimpan hanya angka per item, dan data lama diganti.
+      ${c.item_tanggal ? ` Item list terakhir: ${fmtDate(c.item_tanggal)}.` : ""}${c.ledger_tanggal ? ` Item ledger terakhir: ${fmtDate(c.ledger_tanggal)}.` : ""}</p>
+      ${prev}
+      <p class="auth-msg ${msgText ? kind : ""}" id="gpUpMsg">${esc(msgText)}</p>
+      <div id="gpUpLog"></div>`;
+    loadUnggahLog();
+  }
+  async function loadUnggahLog() {
+    const { data } = await sb.from("gp_unggah_log").select("*").order("id", { ascending: false }).limit(8);
+    const el = $("#gpUpLog"); if (!el || !data?.length) return;
+    el.innerHTML = `<h3 class="sec-title">Riwayat unggah</h3><div class="table-wrap"><table class="users"><thead><tr><th>Waktu</th><th>Jenis</th><th>Tanggal data</th><th>File</th><th class="num">Item</th><th>Oleh</th></tr></thead><tbody>
+      ${data.map((r) => `<tr><td>${fmtDateTime(r.created_at)}</td><td>${r.jenis === "ledger" ? "Item ledger" : "Item list"}</td><td>${r.tanggal_data ? fmtDate(r.tanggal_data) : "–"}</td><td>${esc(r.nama_file || "")}</td><td class="num">${nf.format(r.jumlah || 0)}</td><td>${esc(r.diunggah_nama || "")}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+  $("#gpUnggahBody").addEventListener("change", async (e) => {
+    if (e.target.id !== "gpUpFile") return;
+    const file = e.target.files[0]; if (!file) return;
+    const um = (t, k = "err") => { const el = $("#gpUpMsg"); el.textContent = t; el.className = `auth-msg ${k}`; };
+    um("Membaca file…", "ok");
+    try {
+      const X = await loadXlsx();
+      const wb = X.read(await file.arrayBuffer(), { type: "array" });
+      U = { ...P.parseWorkbook(X, wb, file.name), fileName: file.name };
+      if (!U.tanggal) U.tanggal = $("#gpUpTgl").value || isoToday();
+      renderUnggah();
+    } catch (err) { um(`Gagal membaca file: ${err.message || err}`); }
+  });
+  $("#gpUnggahBody").addEventListener("click", async (e) => {
+    const a = e.target.closest("[data-uact]")?.dataset.uact; if (!a || !U) return;
+    if (a === "buka") return openBuka(() => { if (!mUnggah.hidden) renderUnggah(); });
+    const tgl = $("#gpUpTgl").value;
+    if (!tgl) return renderUnggah("Isi tanggal data.");
+    U.tanggal = tgl;
+    e.target.disabled = true;
+    if (a === "item") {
+      const { data, error } = await sb.rpc("gp_unggah_item", { p_rows: U.items, p_nama_file: U.fileName, p_tanggal: tgl });
+      if (error) { e.target.disabled = false; return renderUnggah(authError(error)); }
+      U.items = null;
+      await load();
+      renderUnggah(`Item list tersimpan: ${data.baru} baru, ${data.diperbarui} diperbarui.`, "ok");
+    } else if (a === "ledger") {
+      if (!confirm(`Ganti seluruh data stok & HPP dengan item ledger per ${fmtDate(tgl)}?`)) { e.target.disabled = false; return; }
+      const { data, error } = await sb.rpc("gp_unggah_ledger", { p_rows: U.ledger, p_nama_file: U.fileName, p_tanggal: tgl, p_ringkasan: U.ringkasan || {} });
+      if (error) { e.target.disabled = false; return renderUnggah(authError(error)); }
+      U.ledger = null;
+      await load();
+      renderUnggah(`Item ledger tersimpan: ${data.item} item, ${data.berstok} ber-stok.`, "ok");
+    }
+  });
+
+  // =====================================================================
+  // PENGATURAN (Tim Admin)
+  // =====================================================================
+  function openSet() {
+    const c = st.cfg; if (!c) return;
+    const p100 = (v) => Math.round((+v || 0) * 10000) / 100;
+    $("#gpSetForm").innerHTML = `
+      <div class="form-grid three">
+        <label>Batas laba bersih (%) <span class="hint">di bawahnya ajukan ke CEO</span><input name="batas_laba_bersih" type="number" step="0.1" min="0" value="${p100(c.batas_laba_bersih)}" /></label>
+        <label>Asuransi (% DPP)<input name="asuransi_persen" type="number" step="0.01" min="0" value="${p100(c.asuransi_persen)}" /></label>
+        <label>Asuransi minimum (Rp)<input name="asuransi_min" type="number" step="1000" min="0" value="${+c.asuransi_min}" /></label>
+        <label>Packing kayu (Rp per m³ peti)<input name="packing_per_m3" type="number" step="10000" min="0" value="${+c.packing_per_m3}" /></label>
+        <label>Packing kayu minimum (Rp per peti)<input name="packing_min" type="number" step="10000" min="0" value="${+c.packing_min}" /></label>
+        <label>PPN (%)<input name="ppn_persen" type="number" step="0.01" min="0" value="${p100(c.ppn_persen)}" /></label>
+        <label>Cost of fund (%)<input name="cost_of_fund" type="number" step="0.1" min="0" value="${p100(c.cost_of_fund)}" /></label>
+        <label>HPP terbuka (jam) <span class="hint">setelah password HPP</span><input name="hpp_jam_berlaku" type="number" step="1" min="1" max="24" value="${+c.hpp_jam_berlaku}" /></label>
+        <span></span>
+        <label>Approver IAM<input name="approver_iam" value="${esc(c.approver_iam || "")}" /></label>
+        <label>Approver DGM / GM<input name="approver_dgm" value="${esc(c.approver_dgm || "")}" /></label>
+        <label>Approver Director<input name="approver_dir" value="${esc(c.approver_dir || "")}" /></label>
+      </div>
+      <h3 class="sec-title">Tarif ongkir per tujuan <span class="hint">Rp/kg, isi dari penawaran ekspedisi · udara 0 = tidak tersedia</span></h3>
+      <div class="table-wrap gp-set-tbl"><table><thead><tr><th>Tujuan</th><th>Zona</th><th class="num">Laut/Darat</th><th>Waktu (hr)</th><th class="num">Udara</th><th>Waktu udara</th><th class="num">Min. kg</th></tr></thead>
+        <tbody>${(c.tarif || []).map((t, i) => `<tr><td>${esc(t.tujuan)}</td><td>${esc(t.zona)}</td>
+          <td><input type="number" min="0" step="50" data-tr="${i}" data-tk="laut" value="${+t.laut}" /></td><td><input data-tr="${i}" data-tk="waktu" value="${esc(t.waktu)}" /></td>
+          <td><input type="number" min="0" step="50" data-tr="${i}" data-tk="udara" value="${+t.udara}" /></td><td><input data-tr="${i}" data-tk="waktu_udara" value="${esc(t.waktu_udara)}" /></td>
+          <td><input type="number" min="0" step="1" data-tr="${i}" data-tk="min" value="${+t.min}" /></td></tr>`).join("")}</tbody></table></div>
+      <h3 class="sec-title">Berat & dimensi per kategori barang <span class="hint">dipakai untuk ongkir & packing</span></h3>
+      <div class="table-wrap gp-set-tbl"><table><thead><tr><th>Kategori</th><th class="num">Packing kayu (kg)</th><th class="num">Karton (kg)</th><th class="num">P (cm)</th><th class="num">L (cm)</th><th class="num">T (cm)</th></tr></thead>
+        <tbody>${(c.berat || []).map((b, i) => `<tr><td>${esc(b.nama)}</td>${["kayu", "karton", "p", "l", "t"].map((k) => `<td><input type="number" min="0" step="0.5" data-br="${i}" data-bk="${k}" value="${+b[k]}" /></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <p class="auth-msg" id="gpSetMsg" role="alert"></p>
+      <footer class="modal-foot"><button type="button" class="btn light" data-gclose>Batal</button><button type="submit" class="btn primary">Simpan pengaturan</button></footer>`;
+    mSet.hidden = false;
+  }
+  $("#gpSetForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target.elements, c = st.cfg;
+    const n = (k) => Math.max(0, +f[k].value || 0);
+    const tarif = c.tarif.map((t, i) => {
+      const g = (k) => $(`[data-tr="${i}"][data-tk="${k}"]`, e.target).value;
+      return { ...t, laut: Math.max(0, +g("laut") || 0), waktu: g("waktu").trim(), udara: Math.max(0, +g("udara") || 0), waktu_udara: g("waktu_udara").trim(), min: Math.max(0, +g("min") || 0) };
+    });
+    const berat = c.berat.map((b, i) => {
+      const o = { ...b };
+      for (const k of ["kayu", "karton", "p", "l", "t"]) o[k] = Math.max(0, +$(`[data-br="${i}"][data-bk="${k}"]`, e.target).value || 0);
+      return o;
+    });
+    const upd = {
+      batas_laba_bersih: n("batas_laba_bersih") / 100, asuransi_persen: n("asuransi_persen") / 100, asuransi_min: n("asuransi_min"),
+      packing_per_m3: n("packing_per_m3"), packing_min: n("packing_min"), ppn_persen: n("ppn_persen") / 100, cost_of_fund: n("cost_of_fund") / 100,
+      hpp_jam_berlaku: Math.min(24, Math.max(1, Math.round(n("hpp_jam_berlaku")) || 8)),
+      approver_iam: f.approver_iam.value.trim() || null, approver_dgm: f.approver_dgm.value.trim() || null, approver_dir: f.approver_dir.value.trim() || null,
+      tarif, berat, diubah_oleh: me()?.id, diubah_at: new Date().toISOString(),
+    };
+    const { error } = await sb.from("gp_pengaturan").update(upd).eq("id", 1);
+    if (error) { const el = $("#gpSetMsg"); el.textContent = authError(error); el.className = "auth-msg err"; return; }
+    mSet.hidden = true;
+    toast("Pengaturan GP tersimpan.");
+    load();
+  });
+
+  // =====================================================================
+  // EXCEL
+  // =====================================================================
+  function exportList() {
+    const see = seeHpp();
+    const rows = filtered(st.headers.map(enrich));
+    const cols = [["no", "No. GP"], ["status", "Status"], ["created_at", "Tgl dibuat", { type: "date" }], ["kode", "Pembuat"], ["customer", "Customer"],
+      ["project_code", "Project code"], ["deskripsi", "Deskripsi"], ["no_po", "No PO/SPK"], ["sales", "Sales"], ["tujuan", "Tujuan kirim"],
+      ["dpp", "DPP (Rp)", { type: "num" }], ["ops", "Biaya operasional (Rp)", { type: "num" }]];
+    if (see) cols.push(["hpp", "Total HPP (Rp)", { type: "num" }], ["gp", "Laba kotor (Rp)", { type: "num" }], ["net", "Laba bersih (Rp)", { type: "num" }], ["netPct", "% Laba bersih"], ["ceo", "Ajukan CEO"]);
+    cols.push(["tgl_cetak", "Dicetak", { type: "date" }], ["ttd_iam", "TTD IAM", { type: "date" }], ["ttd_dgm", "TTD DGM/GM", { type: "date" }], ["ttd_dir", "TTD Director", { type: "date" }],
+      ["tgl_signed", "Signed", { type: "date" }], ["tgl_serah_finance", "Serah Finance", { type: "date" }], ["penerima_finance", "Penerima Finance"]);
+    exportXlsx(`GP Calculation ${isoToday()}.xlsx`, [{
+      name: "Daftar GP", title: `Daftar GP · diekspor ${fmtDateTime(new Date().toISOString())}`, cols, rows,
+      get: (g, k) => ({ no: noGp(g), created_at: g.created_at?.slice(0, 10), tgl_cetak: g.tgl_cetak?.slice(0, 10), dpp: g.r.dpp, ops: g.r.ops, hpp: g.r.hppT,
+        gp: g.r.gp, net: g.r.net, netPct: g.r.netPct == null ? "" : Math.round(g.r.netPct * 1000) / 10, ceo: g.r.ceo ? "Ya" : "" }[k] ?? g[k]),
+    }]);
+  }
+
+  // =====================================================================
+  // EVENT
+  // =====================================================================
+  function onAction(a) {
+    if (a === "new") return openForm(null);
+    if (a === "ongkir") return openOngkir();
+    if (a === "unggah") return openUnggah();
+    if (a === "set") return openSet();
+    if (a === "pass") return openPass();
+    if (a === "refresh") return load();
+    if (a === "xlsx") return exportList();
+    if (a === "buka") return openBuka();
+    if (a === "kunci") return kunci();
+  }
+  actions.addEventListener("click", (e) => { const a = e.target.closest("[data-gact]")?.dataset.gact; if (a) onAction(a); });
+  $("#gpBanner").addEventListener("click", (e) => { const a = e.target.closest("[data-gact]")?.dataset.gact; if (a) onAction(a); });
+  $("#gpKpis").addEventListener("click", (e) => { const k = e.target.closest("[data-gkpi]")?.dataset.gkpi; if (!k) return; st.kpi = st.kpi === k ? "" : k; render(); });
+  let qt;
+  $("#gpQ").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { st.q = e.target.value; render(); }, 150); });
+  $("#gpView").addEventListener("change", (e) => { st.view = e.target.value; render(); });
+  $("#gpStatus").addEventListener("change", (e) => { st.status = e.target.value; render(); });
+  $("#gpBy").addEventListener("change", (e) => { st.by = e.target.value; render(); });
+  $("#gpTable").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-gid]"); if (tr) openForm(+tr.dataset.gid); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    for (const m of [mBuka, mPass, mOngkir, mUnggah, mSet]) if (!m.hidden) { m.hidden = true; return; }
+  });
+  // Tab GP hanya tampil untuk admin dan akun yang diberi peran GP
+  const showTab = (p) => { const b = $('.mod[data-module="gp"]'); if (b) b.hidden = !(p && (p.role === "admin" || p.gp_peran)); };
+  document.addEventListener("wm:login", (e) => showTab(e.detail));
+  document.addEventListener("wm:profile", (e) => {
+    showTab(e.detail);
+    st.loaded = false;
+    if (!layout.hidden) load();
+  });
+  document.addEventListener("wm:logout", () => {
+    st.loaded = false; st.akses = null; st.headers = []; st.lines = []; st.items = []; st.itemMap = new Map(); clearHpp(); st.terbuka = null;
+    clearTimeout(lockTimer);
+    for (const m of [mForm, mBuka, mPass, mOngkir, mUnggah, mSet]) m.hidden = true;
+  });
+
+  W.registerModule("gp", {
+    title: "GP Calculation", layout, actions, asOf,
+    show: () => { if (!st.loaded) load(); },
+  });
+})();

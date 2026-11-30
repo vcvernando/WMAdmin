@@ -39,7 +39,7 @@ Format lain disimpan sebagai tanggal kosong (PO tidak punya umur dan tidak masuk
 
 ## Struktur
 ```
-public/            # file yang di-deploy (index.html, app.js, purchase.js, tracker.js, styles.css, config.js)
+public/            # file yang di-deploy (index.html, app.js, purchase.js, tracker.js, gp.js, gp-parse.js, styles.css, config.js)
 supabase/migrations/  # skema tabel, fungsi ingest email + RLS
 vercel.json
 ```
@@ -103,6 +103,27 @@ Gabungan tracker PO Principal + pembayaran vendor: satu baris = satu PO ke princ
   > 7 hari tanpa update, Siap dicentang selesai (status akhir & semua tagihan lunas). Panel kanan: jadwal bayar Kamis/Jumat.
 - Data dari email: `ingest_po_principal()` + `set_po_termin()` (docs/tugas-email-po-principal-retur.md, Prompt A) dan
   `ingest_payment_requests()` (docs/tugas-email-pembayaran.md).
+
+## GP Calculation (tab 🧮)
+Pengganti file *Form GP Call*. Alur: **Draft** (pembuat) → **Diajukan** → **Diproses Admin** → **Dicetak** → **Proses TTD** (IAM → DGM/GM → Director)
+→ **Signed** → **Diserahkan Finance**. GP yang sudah dicetak dan diubah Tim Admin otomatis menjadi revisi `-R1`, `-R2` (versi lama disimpan di `gp_versi`)
+dan perlu dicetak, ditandatangani, serta diserahkan ulang. **Batal** tetap tercatat; nomor tidak dipakai ulang.
+- **Peran** (✅ Approve Akun → kolom *GP Calculation*): kode GP (HS/ADV/MRP), *Pembuat* atau *Tim Admin*, dan izin **HPP**.
+  Admin WM Admin otomatis Tim Admin. Tab GP hanya tampil untuk admin dan akun yang diberi peran GP.
+- **Nomor otomatis** `GP-<KODE>-<TAHUN>-<NNN>` per pembuat per tahun (`gp_counter`, fungsi `gp_simpan`); 2026 lanjut dari HS 107, ADV 016, MRP 018.
+- **Password HPP**: HPP (`gp_item_hpp`, `gp_line_hpp`, `gp_versi`) hanya terbaca lewat RLS `gp_hpp_terbuka()`, yaitu akun berizin HPP yang sudah
+  memasukkan password HPP (berlaku 8 jam, bisa diubah; 5x salah = dikunci 15 menit; terkunci lagi saat Keluar). Password dibuat/diganti admin
+  (🔒 Password HPP); mengganti password mengunci HPP di semua akun. Akun tanpa izin HPP (MRP) tidak menerima angka HPP sama sekali:
+  kolom HPP estimate & laba kotor diisi Tim Admin.
+- **HPP** = rata-rata stok dari item ledger (Σ Cost Amount Remaining ÷ Σ Remaining Quantity, item ber-stok, nilai ≤ Rp 1 dianggap kosong).
+  Barang tanpa stok diisi manual. HPP disimpan per baris GP (snapshot), jadi unggahan berikutnya tidak mengubah GP lama.
+- **⬆ Unggah data** (Tim Admin): satu file Excel berisi item list dan/atau item ledger, dikenali dari judul kolom. Pratinjau dulu, lalu simpan.
+  Item list di-upsert per No. Item; item ledger **mengganti** seluruh data stok & HPP (file tidak disimpan, riwayat di `gp_unggah_log`).
+- **Biaya**: ongkir per tujuan (38 tujuan, Jabodetabek terpisah) dengan berat aktual vs berat volume vs minimum charge; packing kayu =
+  volume peti × tarif acuan per m³ (min. per peti); asuransi 0,2% × DPP min. Rp 60.000; **Jabodetabek tanpa packing kayu & asuransi** (berat karton).
+  Batas **laba bersih (setelah semua biaya) ÷ DPP < 10%** ditandai *ajukan ke CEO*. Semua angka ada di ⚙ Pengaturan (`gp_pengaturan`).
+- **Cetak**: PDF A4 landscape lewat dialog print browser, hanya Tim Admin dengan HPP terbuka.
+- Migrasi: `supabase/migrations/20261130010000_gp_calculation.sql`. Logika baca Excel: `public/gp-parse.js`; modul: `public/gp.js`.
 
 ## COS Retur (tab ↩)
 Pengganti tab COS Retur di Google Sheet "Tracker PO Principal & COS Retur" (data awal: 33 retur).
