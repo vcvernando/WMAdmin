@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Selling PO · WM Admin</title>
+  <title>WM Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -97,22 +97,46 @@
   </section>
 
   <!-- ================= DASHBOARD ================= -->
-  <div class="app" id="app" hidden>
+  <div class="shell" id="shell" hidden>
+  <nav class="sidebar no-print" id="sidebar" aria-label="Menu utama">
+    <div class="sb-head">
+      <span class="logo">WM</span>
+      <div class="sb-title"><strong>WM Admin</strong><span>Operasional &amp; Admin</span></div>
+      <button type="button" class="sb-collapse" id="sbCollapse" title="Ciutkan / lebarkan menu" aria-label="Ciutkan menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+      </button>
+    </div>
+    <div class="sb-nav" id="sideNav">
+      <div class="sb-group" data-grp="ops">Operasional</div>
+      <button type="button" class="sb-item" data-module="selling" title="Selling PO"><span class="sb-ico">📦</span><span class="sb-lbl">Selling PO</span><span class="sb-tag" hidden>lihat</span></button>
+      <button type="button" class="sb-item" data-module="retur" title="COS Retur"><span class="sb-ico">↩</span><span class="sb-lbl">COS Retur</span><span class="sb-tag" hidden>lihat</span></button>
+      <div class="sb-group" data-grp="fin">Pembelian &amp; Finance</div>
+      <button type="button" class="sb-item" data-module="pay" title="PO Pembelian &amp; Bayar"><span class="sb-ico">🧾</span><span class="sb-lbl">PO Pembelian &amp; Bayar</span><span class="sb-tag" hidden>lihat</span></button>
+      <button type="button" class="sb-item" data-module="gp" title="GP Calculation"><span class="sb-ico">🧮</span><span class="sb-lbl">GP Calculation</span><span class="sb-tag" hidden></span></button>
+      <div class="sb-group" data-grp="adm">Admin</div>
+      <button type="button" class="sb-item" data-module="admin" title="Kelola Akun &amp; Hak Akses"><span class="sb-ico">👥</span><span class="sb-lbl">Kelola Akun &amp; Akses</span><span class="pill" id="pendingCount" hidden></span></button>
+    </div>
+    <div class="sb-foot">
+      <div class="sb-user" title="Akun yang sedang login">
+        <span class="avatar" id="sbAvatar">?</span>
+        <div class="sb-user-txt"><strong id="who"></strong><span id="whoRole"></span></div>
+      </div>
+      <button type="button" class="sb-item" id="btnPass" title="Ganti password akun Anda"><span class="sb-ico">🔑</span><span class="sb-lbl">Ganti password</span></button>
+      <button type="button" class="sb-item" data-logout title="Keluar"><span class="sb-ico">⎋</span><span class="sb-lbl">Keluar</span></button>
+    </div>
+  </nav>
+  <div class="sb-backdrop no-print" id="sbBackdrop" hidden></div>
+
+  <div class="app" id="app">
     <header class="topbar">
       <div class="brand">
-        <span class="logo">WM</span>
-        <div>
-          <div class="modules no-print" role="tablist">
-            <button class="mod on" data-module="selling" role="tab">📦 Selling PO</button>
-            <button class="mod" data-module="pay" role="tab">🧾 PO Pembelian &amp; Bayar</button>
-            <button class="mod" data-module="retur" role="tab">↩ COS Retur</button>
-            <button class="mod" data-module="gp" role="tab" hidden>🧮 GP Calculation</button>
-          </div>
-          <h1 class="print-only">Selling PO</h1>
+        <button type="button" class="sb-burger no-print" id="sbBurger" aria-label="Buka menu">☰</button>
+        <div class="brand-txt">
+          <h1 id="modTitle">Selling PO</h1>
           <p class="sub"><span id="asOf">memuat…</span><span id="payAsOf" hidden></span></p>
         </div>
       </div>
-      <div class="top-actions no-print">
+      <div class="top-actions no-print" id="topActions">
         <span class="act-group" id="sellingActions">
           <button id="btnAdd" class="btn primary">＋ Tambah PO</button>
           <button id="btnRefresh" class="btn ghost" title="Muat ulang data">⟳</button>
@@ -126,10 +150,8 @@
           <button id="payRefresh" class="btn ghost" title="Muat ulang data">⟳</button>
           <button id="payCsv" class="btn ghost" title="Unduh laporan Excel (.xlsx) sesuai filter">⬇ Excel</button>
         </span>
-        <button id="btnUsers" class="btn ghost" hidden title="Approve akun baru & kelola pengguna">✅ Approve Akun <span class="pill" id="pendingCount" hidden></span></button>
-        <span class="who" id="who"></span>
-        <button class="btn ghost" id="btnPass" title="Ganti password akun Anda">🔑 Password</button>
-        <button class="btn ghost" data-logout>Keluar</button>
+        <span id="actAnchor" hidden></span>
+        <span class="ro-badge" id="roBadge" hidden title="Akun Anda hanya boleh melihat modul ini">👁 Hanya lihat</span>
       </div>
     </header>
 
@@ -140,7 +162,7 @@
 
     <div class="pending-banner no-print" id="pendingBanner" hidden>
       <span>🔔 <strong id="pendingBannerText"></strong></span>
-      <button class="btn primary" id="pendingBannerBtn" type="button">Buka Approve Akun</button>
+      <button class="btn primary" id="pendingBannerBtn" type="button">Buka Kelola Akun</button>
     </div>
 
     <style id="viewStyle"></style>
@@ -367,6 +389,16 @@
         <div class="rem-list scroll" id="payList"></div>
       </aside>
     </div>
+
+    <!-- Akun tanpa akses modul -->
+    <div class="layout single" id="noAccess" hidden>
+      <div class="card empty-state">
+        <div class="es-ico">🔐</div>
+        <h2>Belum ada modul yang bisa dibuka</h2>
+        <p>Akun Anda sudah disetujui, tetapi admin belum memberi hak akses modul. Hubungi admin agar akses Anda diatur di <strong>Kelola Akun &amp; Akses</strong>.</p>
+      </div>
+    </div>
+  </div>
   </div>
 
   <!-- Detail tagihan -->
@@ -591,7 +623,6 @@
     </form>
   </div>
 
-  <!-- Modal Pengguna (admin) -->
   <!-- Modal Ganti Password -->
   <div class="modal no-print" id="passModal" hidden>
     <form class="modal-panel narrow" id="passForm" novalidate>
@@ -613,18 +644,6 @@
     </form>
   </div>
 
-  <div class="modal no-print" id="usersModal" hidden>
-    <div class="modal-panel wide">
-      <header class="modal-head">
-        <h2>Approve Akun &amp; Pengguna</h2>
-        <button type="button" class="close" data-close aria-label="Tutup">✕</button>
-      </header>
-      <div class="table-wrap scroll users-wrap">
-        <table class="users" id="usersTable"></table>
-      </div>
-    </div>
-  </div>
-
   <div class="toast" id="toast" role="status" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -634,5 +653,6 @@
   <script src="tracker.js"></script>
   <script src="gp-parse.js"></script>
   <script src="gp.js"></script>
+  <script src="admin.js"></script>
 </body>
 </html>

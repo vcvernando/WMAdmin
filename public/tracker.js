@@ -137,7 +137,7 @@
     actions.innerHTML = `<button class="btn primary" data-tact="add">${esc(cfg.addLabel)}</button>
       <button class="btn ghost" data-tact="refresh" title="Muat ulang data">⟳</button>
       <button class="btn ghost" data-tact="csv" title="Unduh laporan Excel (.xlsx) sesuai filter">⬇ Excel</button>`;
-    $("#btnUsers").before(actions);
+    $("#actAnchor").before(actions);
 
     const asOf = document.createElement("span");
     asOf.id = id("asof");

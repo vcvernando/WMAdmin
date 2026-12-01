@@ -90,7 +90,7 @@
     <button class="btn ghost" data-gact="pass" data-admin title="Buat / ganti password HPP">🔒 Password HPP</button>
     <button class="btn ghost" data-gact="refresh" title="Muat ulang data">⟳</button>
     <button class="btn ghost" data-gact="xlsx" title="Unduh daftar GP (.xlsx) sesuai filter">⬇ Excel</button>`;
-  $("#btnUsers").before(actions);
+  $("#actAnchor").before(actions);
 
   const asOf = document.createElement("span");
   asOf.id = "gpAsOf";
@@ -334,14 +334,14 @@
     if (!it) parts.push(`<span class="gp-chip warn">Belum ada item list (Unit Cost = HPP estimate).${isTim() ? "" : " Tim Admin perlu mengunggahnya."}</span>${isTim() ? `<button class="btn light sm" data-gact="unggah">Unggah sekarang</button>` : ""}`);
     else parts.push(chip("HPP (Unit Cost item list)", it));
     if (lt) parts.push(chip("Stok item ledger", lt));
-    if (!me()?.gp_kode && !isTim()) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di ✅ Approve Akun → kolom GP Calculation." : "Minta admin mengisinya di Approve Akun."}</span>`);
+    if (!me()?.gp_kode && !isTim()) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di 👥 Kelola Akun &amp; Akses → kolom GP Calculation." : "Minta admin mengisinya di Kelola Akun &amp; Akses."}</span>`);
     $("#gpBanner").innerHTML = parts.join("");
   }
 
   function render() {
     if (!st.loaded) return;
     if (!st.akses) {
-      $("#gpBanner").innerHTML = `<span class="gp-chip warn">Akun Anda belum punya akses GP Calculation. Minta admin mengatur peran GP (Pembuat / Tim Admin) di ✅ Approve Akun.</span>`;
+      $("#gpBanner").innerHTML = `<span class="gp-chip warn">Akun Anda belum punya akses GP Calculation. Minta admin mengatur kategori GP (HS · ADV / MRP / Tim Admin) di 👥 Kelola Akun &amp; Akses.</span>`;
       $("#gpKpis").innerHTML = ""; $("#gpTable").innerHTML = ""; $("#gpCount").textContent = ""; $("#gpEmpty").hidden = true;
       return;
     }
@@ -1238,8 +1238,8 @@
     if (a === "new") {
       if (!me()?.gp_kode && !isTim()) {
         return toast(isTim()
-          ? "Belum ada PIC dengan kode GP. Isi kode (mis. HS, ADV, MRP) untuk akun PIC di ✅ Approve Akun → kolom GP Calculation."
-          : "Akun Anda belum punya kode GP. Minta admin mengisinya di Approve Akun.", "err");
+          ? "Belum ada PIC dengan kode GP. Isi kode (mis. HS, ADV, MRP) untuk akun PIC di 👥 Kelola Akun & Akses → kolom GP Calculation."
+          : "Akun Anda belum punya kode GP. Minta admin mengisinya di Kelola Akun & Akses.", "err");
       }
       return openForm(null);
     }
@@ -1266,10 +1266,8 @@
     for (const m of [mBuka, mPass, mOngkir, mUnggah, mSet]) if (!m.hidden) { m.hidden = true; return; }
   });
   // Tab GP hanya tampil untuk admin dan akun yang diberi peran GP
-  const showTab = (p) => { const b = $('.mod[data-module="gp"]'); if (b) b.hidden = !(p && (p.role === "admin" || p.gp_peran)); };
-  document.addEventListener("wm:login", (e) => showTab(e.detail));
-  document.addEventListener("wm:profile", (e) => {
-    showTab(e.detail);
+  // Menu GP di sidebar diatur purchase.js (W.refreshNav) dari peran GP akun
+  document.addEventListener("wm:profile", () => {
     st.loaded = false;
     if (!layout.hidden) load();
   });

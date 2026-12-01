@@ -859,23 +859,75 @@
   };
   W.registerModule = (key, def) => { MODS[key] = def; };
   const el = (x) => (typeof x === "string" ? $(x) : x);
+  const SB_KEY = "wm-sidebar-mini";
+  const allowed = (k) => !!W.aksesOf?.(k);
+  const isMobile = () => window.matchMedia("(max-width: 1099px)").matches;
+
+  // Sidebar: tampilkan hanya modul yang boleh dibuka akun ini, tandai "lihat" untuk akses baca saja
+  function refreshNav() {
+    $$("#sideNav .sb-item[data-module]").forEach((b) => {
+      const a = W.aksesOf?.(b.dataset.module);
+      b.hidden = !a || !MODS[b.dataset.module];
+      const tag = b.querySelector(".sb-tag");
+      if (!tag) return;
+      if (b.dataset.module === "gp") {
+        const k = W.gpKategori?.(W.me());
+        tag.textContent = k && W.me()?.role !== "admin" ? W.GP_KATEGORI[k] : "";
+        tag.hidden = !tag.textContent;
+      } else {
+        tag.textContent = "lihat";
+        tag.hidden = a !== "lihat";
+      }
+    });
+    // judul grup disembunyikan bila semua item di bawahnya tersembunyi
+    $$("#sideNav .sb-group").forEach((g) => {
+      let n = g.nextElementSibling, any = false;
+      while (n && !n.classList.contains("sb-group")) { if (!n.hidden) any = true; n = n.nextElementSibling; }
+      g.hidden = !any;
+    });
+  }
+  W.refreshNav = refreshNav;
+
   function setModule(mod) {
     if (mod === "po") mod = "pay"; // tab lama PO Principal sudah digabung
-    if (!MODS[mod]) mod = "selling";
-    $$(".mod").forEach((b) => b.classList.toggle("on", b.dataset.module === mod));
+    if (!MODS[mod] || !allowed(mod)) mod = Object.keys(MODS).find(allowed) || null;
+    $$("#sideNav .sb-item[data-module]").forEach((b) => {
+      b.classList.toggle("on", b.dataset.module === mod);
+      b.setAttribute("aria-current", b.dataset.module === mod ? "page" : "false");
+    });
     for (const [k, m] of Object.entries(MODS)) {
       const on = k === mod;
       el(m.layout).hidden = !on;
       el(m.actions).hidden = !on;
       el(m.asOf).hidden = !on;
     }
-    document.title = `${MODS[mod].title} · WM Admin`;
+    $("#noAccess").hidden = !!mod;
+    document.body.dataset.mod = mod || "";
+    const ro = !!mod && W.aksesOf(mod) === "lihat";
+    document.body.classList.toggle("ro", ro);
+    $("#roBadge").hidden = !ro;
+    $("#modTitle").textContent = mod ? MODS[mod].title : "WM Admin";
+    document.title = `${mod ? MODS[mod].title : "Tanpa akses"} · WM Admin`;
+    closeSidebar();
+    if (!mod) return;
     try { localStorage.setItem(MOD_KEY, mod); } catch (_) { /* abaikan */ }
     MODS[mod].show?.();
   }
+  W.setModule = setModule;
+
+  function openSidebar() { document.body.classList.add("sb-open"); $("#sbBackdrop").hidden = false; }
+  function closeSidebar() { document.body.classList.remove("sb-open"); $("#sbBackdrop").hidden = true; }
+  function setMini(on) {
+    document.body.classList.toggle("sb-mini", on);
+    try { localStorage.setItem(SB_KEY, on ? "1" : "0"); } catch (_) { /* abaikan */ }
+  }
+  try { if (localStorage.getItem(SB_KEY) === "1") document.body.classList.add("sb-mini"); } catch (_) { /* abaikan */ }
 
   function bind() {
-    $(".modules").addEventListener("click", (e) => { const b = e.target.closest(".mod"); if (b) setModule(b.dataset.module); });
+    $("#sideNav").addEventListener("click", (e) => { const b = e.target.closest(".sb-item[data-module]"); if (b) setModule(b.dataset.module); });
+    $("#sbCollapse").addEventListener("click", () => (isMobile() ? closeSidebar() : setMini(!document.body.classList.contains("sb-mini"))));
+    $("#sbBurger").addEventListener("click", openSidebar);
+    $("#sbBackdrop").addEventListener("click", closeSidebar);
     let t;
     $("#payQ").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { st.q = e.target.value; render(); }, 150); });
     $("#payScope").addEventListener("change", (e) => { st.scope = e.target.value; st.vendor = ""; buildOptions(); render(); });
@@ -957,7 +1009,14 @@
     st.loaded = false;
     let mod = "selling";
     try { mod = localStorage.getItem(MOD_KEY) || "selling"; } catch (_) { /* abaikan */ }
+    refreshNav();
     setModule(mod);
+  });
+  document.addEventListener("wm:profile", () => {
+    refreshNav();
+    const cur = $("#sideNav .sb-item.on")?.dataset.module;
+    if (!cur || !allowed(cur)) setModule(cur);
+    else { const ro = W.aksesOf(cur) === "lihat"; document.body.classList.toggle("ro", ro); $("#roBadge").hidden = !ro; }
   });
   document.addEventListener("wm:logout", () => { st.pos = []; st.pays = []; st.rows = []; st.vendors = []; st.loaded = false; });
 

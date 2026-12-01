@@ -75,7 +75,7 @@
   function showScreen(name) {
     $("#authScreen").hidden = name !== "auth";
     $("#pendingScreen").hidden = name !== "pending";
-    $("#app").hidden = name !== "app";
+    $("#shell").hidden = name !== "app";
     document.body.classList.toggle("in-app", name === "app");
   }
 
@@ -132,16 +132,45 @@
       return;
     }
     me = prof;
-    $("#who").textContent = `${me.nama}${me.role === "admin" ? " · admin" : ""}`;
-    $("#btnUsers").hidden = me.role !== "admin";
+    renderWho();
     showScreen("app");
     document.dispatchEvent(new CustomEvent("wm:login", { detail: me }));
-    await load();
+    if (aksesOf("selling")) await load();
     if (me.role === "admin") {
       refreshPendingCount();
       clearInterval(pendingTimer);
       pendingTimer = setInterval(refreshPendingCount, 60000);
     }
+  }
+
+  // ---------- Hak akses per modul ----------
+  // selling / pay / retur: profiles.akses {"selling": "edit"|"lihat", ...}; admin = semua.
+  // gp: peran GP (pembuat / tim_admin). admin: hanya role admin.
+  // Kolom akses belum ada (migrasi akses_modul belum diterapkan) = perilaku lama: semua modul edit.
+  const AKSES_MODUL = ["selling", "pay", "retur"];
+  function aksesOf(mod, p = me) {
+    if (!p) return null;
+    if (p.role === "admin") return "edit";
+    if (mod === "admin") return null;
+    if (mod === "gp") return p.gp_peran ? "edit" : null;
+    if (!AKSES_MODUL.includes(mod)) return null;
+    if (!p.akses || typeof p.akses !== "object") return "edit";
+    const v = p.akses[mod];
+    return v === "edit" || v === "lihat" ? v : null;
+  }
+  const GP_KATEGORI = { tim_admin: "Tim Admin", hs: "HS · ADV", mrp: "MRP" };
+  function gpKategori(p) {
+    if (!p) return "";
+    if (p.role === "admin" || p.gp_peran === "tim_admin") return "tim_admin";
+    if (p.gp_peran === "pembuat") return p.gp_lihat_hpp ? "hs" : "mrp";
+    return "";
+  }
+  function renderWho() {
+    if (!me) return;
+    $("#who").textContent = me.nama;
+    const gp = gpKategori(me);
+    $("#whoRole").textContent = [me.role === "admin" ? "Admin" : "User", gp && me.role !== "admin" ? `GP ${GP_KATEGORI[gp]}` : ""].filter(Boolean).join(" · ");
+    $("#sbAvatar").textContent = (me.nama || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
   }
 
   function setPending(title, text) {
@@ -833,7 +862,7 @@
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") { closeDrawer(); $$(".modal").forEach((m) => (m.hidden = true)); }
       const tag = document.activeElement?.tagName;
-      if (e.key === "/" && !$("#app").hidden && !["INPUT", "TEXTAREA", "SELECT"].includes(tag)) { e.preventDefault(); $("#q").focus(); }
+      if (e.key === "/" && !$("#layout").hidden && !$("#shell").hidden && !["INPUT", "TEXTAREA", "SELECT"].includes(tag)) { e.preventDefault(); $("#q").focus(); }
     });
 
     $("#btnAdd").addEventListener("click", () => openForm(null));
@@ -841,11 +870,9 @@
     $("#btnPrint").addEventListener("click", () => { renderPrintMeta(filtered()); window.print(); });
     $("#btnCsv").addEventListener("click", exportCsv);
     $("#btnRefresh").addEventListener("click", load);
-    $("#btnUsers").addEventListener("click", openUsers);
     $("#btnPass").addEventListener("click", openPass);
     $("#passForm").addEventListener("submit", savePass);
-    $("#pendingBannerBtn").addEventListener("click", openUsers);
-    $("#usersTable").addEventListener("click", onUserAction);
+    $("#pendingBannerBtn").addEventListener("click", () => window.WM.setModule?.("admin"));
   }
 
   // ---------- View ----------
@@ -1039,79 +1066,6 @@
     $("#pendingBannerText").textContent = count ? `${count} akun baru menunggu persetujuan Anda.` : "";
   }
 
-  async function openUsers() {
-    $("#usersModal").hidden = false;
-    $("#usersTable").innerHTML = `<tbody><tr><td class="loading">Memuat…</td></tr></tbody>`;
-    const { data: rows, error } = await sb.from("profiles").select("*").order("created_at", { ascending: false });
-    const order = { pending: 0, approved: 1, rejected: 2 };
-    const data = (rows || []).sort((a, b) => order[a.status] - order[b.status]);
-    if (error) { $("#usersTable").innerHTML = `<tbody><tr><td><div class="error">${esc(authError(error))}</div></td></tr></tbody>`; return; }
-    const st = { pending: "b-orange", approved: "b-green", rejected: "b-gray" };
-    const stLabel = { pending: "Menunggu", approved: "Disetujui", rejected: "Ditolak" };
-    $("#usersTable").innerHTML = `
-      <thead><tr><th>Nama</th><th>Email / Username</th><th>Telepon</th><th>Daftar</th><th>Status</th><th>Peran</th><th>Aksi</th>
-        <th title="Kode GP (mis. HS) · peran di GP Calculation · boleh melihat HPP">GP Calculation <span class="hint">kode · peran · HPP</span></th></tr></thead>
-      <tbody>${data.map((u) => {
-        const self = u.id === me.id;
-        const btns = [];
-        if (u.status !== "approved") btns.push(`<button class="btn primary" data-u="${u.id}" data-do="approve">✓ Approve</button>`);
-        if (u.status !== "rejected" && !self) btns.push(`<button class="btn light" data-u="${u.id}" data-do="reject">✕ Tolak</button>`);
-        if (u.status === "approved" && !self) btns.push(u.role === "admin"
-          ? `<button class="btn light" data-u="${u.id}" data-do="user">Jadikan user</button>`
-          : `<button class="btn light" data-u="${u.id}" data-do="admin">Jadikan admin</button>`);
-        return `<tr class="${u.status === "pending" ? "row-yellow" : ""}">
-          <td><strong>${esc(u.nama)}</strong>${self ? ` <span class="muted">(Anda)</span>` : ""}</td>
-          <td>${esc(u.username || u.email)}</td>
-          <td>${esc(u.telepon || "–")}</td>
-          <td>${fmtDateTime(u.created_at)}</td>
-          <td><span class="badge ${st[u.status]}">${stLabel[u.status]}</span></td>
-          <td>${u.role === "admin" ? "Admin" : "User"}</td>
-          <td><div class="acts">${btns.join("") || dash}</div></td>
-          <td>${u.status !== "approved" ? `<span class="muted">setelah disetujui</span>` : `<div class="gp-user">
-            <input data-gpk="${u.id}" value="${esc(u.gp_kode || "")}" maxlength="5" placeholder="kode" aria-label="Kode GP" />
-            <select data-gpp="${u.id}" aria-label="Peran GP">
-              <option value="">${u.role === "admin" ? "Admin = Tim Admin" : "– tanpa akses –"}</option>
-              <option value="pembuat" ${u.gp_peran === "pembuat" ? "selected" : ""}>Pembuat</option>
-              <option value="tim_admin" ${u.gp_peran === "tim_admin" ? "selected" : ""}>Tim Admin</option>
-            </select>
-            <label class="check" title="Boleh melihat HPP setelah memasukkan password HPP"><input type="checkbox" data-gph="${u.id}" ${u.gp_lihat_hpp || u.gp_peran === "tim_admin" || u.role === "admin" ? "checked" : ""} ${u.gp_peran === "tim_admin" || u.role === "admin" ? "disabled" : ""} /> HPP</label>
-            <button class="btn light" data-u="${u.id}" data-do="gp">Simpan</button></div>`}</td>
-        </tr>`;
-      }).join("")}</tbody>`;
-  }
-
-  async function onUserAction(e) {
-    const b = e.target.closest("[data-do]"); if (!b) return;
-    if (b.dataset.do === "gp") return saveGpUser(b);
-    if (b.dataset.do === "reject" && !confirm("Tolak akun ini? Pemilik akun tidak bisa masuk ke dashboard.")) return;
-    b.disabled = true;
-    const { error } = await sb.rpc("admin_set_user", { p_id: b.dataset.u, p_action: b.dataset.do });
-    if (error) { b.disabled = false; return toast(`Gagal: ${authError(error)}`, "err"); }
-    toast({ approve: "Akun disetujui. User sudah bisa Sign in.", reject: "Akun ditolak.", admin: "Akun dijadikan admin.", user: "Akun dijadikan user." }[b.dataset.do]);
-    openUsers();
-    refreshPendingCount();
-  }
-
-  // Peran GP Calculation per akun: kode (HS/ADV/MRP), Pembuat / Tim Admin, boleh lihat HPP
-  async function saveGpUser(b) {
-    const id = b.dataset.u;
-    const kode = $(`[data-gpk="${id}"]`).value.trim().toUpperCase();
-    const peran = $(`[data-gpp="${id}"]`).value;
-    const lihat = $(`[data-gph="${id}"]`).checked;
-    if (kode && !/^[A-Z]{2,5}$/.test(kode)) return toast("Kode GP 2–5 huruf, mis. HS, ADV, MRP.", "err");
-    b.disabled = true;
-    const { error } = await sb.rpc("gp_set_user", { p_id: id, p_kode: kode || null, p_peran: peran || null, p_lihat_hpp: lihat });
-    b.disabled = false;
-    if (error) return toast(`Gagal: ${authError(error)}`, "err");
-    toast(`Peran GP tersimpan${kode ? ` (${kode})` : ""}.`);
-    if (id === me.id) {
-      const { data } = await sb.from("profiles").select("*").eq("id", id).maybeSingle();
-      if (data) Object.assign(me, data);
-      document.dispatchEvent(new CustomEvent("wm:profile", { detail: me }));
-    }
-    openUsers();
-  }
-
   // ---------- CSV ----------
   // ---------- Laporan Excel ----------
   // Library SheetJS dimuat hanya saat tombol Excel diklik.
@@ -1295,7 +1249,13 @@
   }
 
   // Dipakai modul lain (purchase.js, tracker.js)
-  window.WM = { sb, me: () => me, toast, esc, msg, authError, isoToday, fmtDate, fmtDateShort, fmtDateTime, ICON, exportXlsx };
+  window.WM = {
+    sb, me: () => me, toast, esc, msg, authError, isoToday, fmtDate, fmtDateShort, fmtDateTime, ICON, exportXlsx,
+    aksesOf, gpKategori, GP_KATEGORI, AKSES_MODUL, refreshPendingCount, renderWho,
+    loadSelling: () => load(),
+    // dipanggil admin.js setelah profil sendiri berubah
+    setMe: (p) => { if (me && p && p.id === me.id) { Object.assign(me, p); renderWho(); document.dispatchEvent(new CustomEvent("wm:profile", { detail: me })); } },
+  };
 
   // ---------- Start ----------
   restoreState();

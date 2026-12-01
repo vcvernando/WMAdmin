@@ -22,6 +22,17 @@ Dashboard **Selling PO** (pengganti tab *Selling PO* & *Selling PO - Aktif* di G
 - Tabel lengkap dengan sort per kolom, warna baris seperti sheet, detail per PO (klik baris)
 - Print (A4 landscape, mencetak sesuai filter) dan export CSV
 
+## Menu & hak akses per akun
+- **Sidebar kiri** (bisa diciutkan jadi ikon, tersimpan per browser; di HP jadi menu ☰): Operasional (Selling PO, COS Retur),
+  Pembelian & Finance (PO Pembelian & Bayar, GP Calculation), Admin (👥 Kelola Akun & Akses + angka akun menunggu). Profil, Ganti password, Keluar di bawah.
+  Menu hanya menampilkan modul yang boleh dibuka akun tersebut; label **lihat** = akses baca saja (tombol tambah/edit disembunyikan, badge 👁 Hanya lihat).
+- **👥 Kelola Akun & Akses** (admin): KPI akun, tab Menunggu/Aktif/Ditolak/Semua, pencarian. Per akun:
+  - Hak akses modul Selling PO / COS Retur / PO Pembelian & Bayar: **— / Lihat / Edit** (+ preset), disimpan di `profiles.akses` lewat `admin_set_akses`.
+  - Kategori **GP Calculation** sesuai matriks hak akses GP: **HS · ADV** (pembuat + HPP), **MRP** (pembuat tanpa HPP), **Tim Admin**; plus kode GP.
+  - Approve (menyimpan akses dulu), Tolak / Nonaktifkan, Jadikan admin / user.
+- RLS per modul memakai `akses_modul(modul, edit)` (migrasi `20261201010000_akses_modul.sql`). Akun yang sudah disetujui sebelum migrasi
+  otomatis mendapat Edit di semua modul; akun baru mulai tanpa akses sampai diatur admin. Hapus data tetap khusus admin.
+
 ## Aturan status (sama dengan logika tab "Selling PO - Aktif")
 | Status | Kondisi |
 |---|---|
