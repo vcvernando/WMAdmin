@@ -133,6 +133,10 @@
   const mOngkir = modal("gpOngkirModal", "wide", `${head("🚚 Kalkulator ongkir")}<div id="gpOngkirBody" class="gp-ongkir"></div>`);
   const mUnggah = modal("gpUnggahModal", "wide", `${head("⬆ Unggah item list / item ledger")}<div id="gpUnggahBody" class="gp-unggah"></div>`);
   const mSet = modal("gpSetModal", "wide", `${head("⚙ Pengaturan GP")}<form id="gpSetForm" novalidate class="gp-set"></form>`);
+  const mPrev = modal("gpPrevModal", "gp-prev-panel", `${head("👁 Preview cetak", "gpPrevTitle")}
+    <p class="hint" id="gpPrevNote"></p>
+    <div class="gp-prev-wrap"><div class="gp-prev-page" id="gpPrevPage"></div></div>
+    <footer class="modal-foot"><button type="button" class="btn light" data-gclose>Tutup</button><button type="button" class="btn primary" id="gpPrevPrint">🖨 Cetak / Simpan PDF</button></footer>`);
 
   // =====================================================================
   // DATA
@@ -656,10 +660,11 @@
       } else {
         const rev = ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status);
         btn.push(`<button type="button" class="btn light" data-fact="simpan">${rev ? `Simpan revisi R${(h.revisi || 0) + 1}` : "Simpan"}</button>`);
-        btn.push(`<button type="button" class="btn primary" data-fact="cetak">${rev ? "Simpan revisi &amp; cetak" : "Simpan &amp; cetak PDF"}</button>`);
+        btn.push(`<button type="button" class="btn primary" data-fact="cetak">${rev ? "Simpan revisi &amp; preview cetak" : "Simpan &amp; preview cetak"}</button>`);
       }
     }
     if (F.id && tim && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) btn.push(`<button type="button" class="btn light" data-fact="cetakulang">🖨 Cetak ulang (tanpa perubahan)</button>`);
+    if (seeHpp() && F.lines.length) btn.splice(1, 0, `<button type="button" class="btn light" data-fact="preview">👁 Preview cetak</button>`);
     $("#gpfFoot").innerHTML = btn.join("");
   }
 
@@ -711,7 +716,8 @@
     if (a === "simpan") return simpan({});
     if (a === "ajukan") return simpan({ ajukan: true });
     if (a === "cetak") return simpan({ cetak: true });
-    if (a === "cetakulang") return cetak(F.id);
+    if (a === "cetakulang") return previewSaved(F.id);
+    if (a === "preview") return previewForm();
     if (a === "batal" || a === "kembalikan") return aksiStatus(a);
     if (a === "ttd") return simpanTtd();
     if (a === "serah") return serah();
@@ -809,7 +815,7 @@
     } else toast(`${label} tersimpan.`);
     mForm.hidden = true;
     await load();
-    if (andCetak) await cetak(data.id);
+    if (andCetak) previewSaved(data.id);
   }
 
   async function aksiStatus(aksi) {
@@ -860,6 +866,38 @@
   // =====================================================================
   // CETAK (PDF lewat dialog print browser)
   // =====================================================================
+  // ---------- Preview sebelum cetak ----------
+  let prevId = null;
+  function openPreview(g, { id = null, note = "" } = {}) {
+    prevId = id;
+    $("#gpPrevPage").innerHTML = printHtml(g);
+    $("#gpPrevNote").textContent = note;
+    const canPrint = !!id && isTim() && seeHpp() && !["Draft", "Batal"].includes(g.status);
+    $("#gpPrevPrint").hidden = !canPrint;
+    mPrev.hidden = false;
+  }
+  // GP tersimpan (dipakai "Simpan & cetak" dan "Cetak ulang")
+  function previewSaved(id) {
+    const h = st.headers.find((x) => x.id === id);
+    if (!h) return;
+    openPreview(enrich(h), { id, note: "Periksa isi GP. Klik Cetak / Simpan PDF bila sudah benar; status berubah menjadi Dicetak." });
+  }
+  // Dari isi form saat ini (boleh belum disimpan)
+  function previewForm() {
+    readHeaderFields();
+    const b = hitungBiaya();
+    const lines = F.lines.map((l, i) => ({ ...l, urut: i + 1 }));
+    const g = { ...F.h, ...b, berat_ditagih: b.o.ditagih || null, no_gp: F.h.no_gp || `GP-${F.h.kode === "__baru" ? (F.h.pic_kode || "?").toUpperCase() : F.h.kode || "?"}-${new Date().getFullYear()}-…`,
+      revisi: F.h.revisi || 0, lines, r: ringkas(lines, b) };
+    openPreview(g, { id: null, note: "Preview dari isi form saat ini (belum tentu sudah disimpan). Simpan dulu, lalu pakai Simpan & cetak untuk mencetak." });
+  }
+  $("#gpPrevPrint").addEventListener("click", async () => {
+    if (!prevId) return;
+    mPrev.hidden = true;
+    mForm.hidden = true;
+    await cetak(prevId);
+  });
+
   async function cetak(id) {
     if (!seeHpp()) { toast("Buka HPP dulu untuk mencetak.", "err"); return; }
     const h0 = st.headers.find((x) => x.id === id);
@@ -1268,7 +1306,7 @@
   $("#gpTable").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-gid]"); if (tr) openForm(+tr.dataset.gid); });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    for (const m of [mBuka, mPass, mOngkir, mUnggah, mSet]) if (!m.hidden) { m.hidden = true; return; }
+    for (const m of [mPrev, mBuka, mPass, mOngkir, mUnggah, mSet]) if (!m.hidden) { m.hidden = true; return; }
   });
   // Tab GP hanya tampil untuk admin dan akun yang diberi peran GP
   // Menu GP di sidebar diatur purchase.js (W.refreshNav) dari peran GP akun
@@ -1279,7 +1317,7 @@
   document.addEventListener("wm:logout", () => {
     st.loaded = false; st.akses = null; st.headers = []; st.lines = []; st.items = []; st.itemMap = new Map(); clearHpp(); st.terbuka = null;
     clearTimeout(lockTimer);
-    for (const m of [mForm, mBuka, mPass, mOngkir, mUnggah, mSet]) m.hidden = true;
+    for (const m of [mForm, mPrev, mBuka, mPass, mOngkir, mUnggah, mSet]) m.hidden = true;
   });
 
   W.registerModule("gp", {

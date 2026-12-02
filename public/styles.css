@@ -789,3 +789,8 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 .gp-src { display: block; font-size: 10px; color: var(--orange); margin-top: 2px; text-align: right; }
 .adm-mod-gp { border-top: 1px dashed var(--line); padding-top: 5px; margin-top: 2px; }
 .adm-mod-gp .adm-gp { min-width: 0; width: 280px; grid-template-columns: minmax(0, 1fr) 72px; }
+
+/* Preview cetak GP */
+.modal-panel.gp-prev-panel { width: min(1200px, 100%); }
+.gp-prev-wrap { background: #e9edf3; border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow: auto; max-height: calc(100vh - 210px); }
+.gp-prev-page { width: 1050px; min-height: 742px; margin: 0 auto; background: #fff; padding: 28px 32px; box-shadow: 0 4px 18px rgba(16,24,40,.18); }
