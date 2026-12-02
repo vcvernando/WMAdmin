@@ -15,10 +15,10 @@
   ];
   const LEVELS = [["", "—", "Tidak ada akses"], ["lihat", "Lihat", "Hanya membaca data"], ["edit", "Edit", "Membaca, menambah & mengubah data"]];
   const GP_OPS = [
-    ["", "— Tanpa GP"],
-    ["hs", "HS · ADV"],
-    ["mrp", "MRP"],
-    ["tim_admin", "Tim Admin"],
+    ["", "— Tidak ada akses"],
+    ["hs", "Pembuat + lihat HPP (HS · ADV)"],
+    ["mrp", "Pembuat tanpa HPP (MRP)"],
+    ["tim_admin", "Tim Admin (semua GP)"],
   ];
   const PRESETS = {
     semua_edit: { label: "Semua modul: Edit", akses: { selling: "edit", retur: "edit", pay: "edit" } },
@@ -37,7 +37,7 @@
     ["Ubah GP setelah diajukan / revisi", "n", "n", "y"],
     ["Cetak PDF untuk tanda tangan", "n", "n", "y"],
     ["Catat TTD & serah ke Finance", "n", "n", "y"],
-    ["Dashboard status GP", "y", "tanpa %GP", "y"],
+    ["Daftar & dashboard GP", "kode sendiri", "kode sendiri, tanpa %GP", "semua"],
     ["Kalkulator ongkir", "y", "y", "y"],
     ["Unggah data stok/HPP & tarif ongkir", "n", "n", "y"],
   ];
@@ -88,7 +88,7 @@
           <thead><tr><th>Kemampuan</th><th>HS · ADV</th><th>MRP</th><th>Tim Admin</th></tr></thead>
           <tbody>${GP_MATRIX.map((r) => `<tr><td>${esc(r[0])}</td>${r.slice(1).map((v) => `<td>${v === "y" ? `<span class="mx-y">✓</span>` : v === "n" ? `<span class="mx-n">✗</span>` : `<span class="mx-p">${esc(v)}</span>`}</td>`).join("")}</tr>`).join("")}</tbody>
         </table>
-        <p class="hint">HS · ADV dan MRP wajib punya <strong>kode GP</strong> (mis. HS, ADV, MRP) agar bisa membuat GP. Admin otomatis Tim Admin.</p>
+        <p class="hint">Pembuat (HS · ADV / MRP) wajib punya <strong>kode sales</strong> (mis. HS) dan hanya melihat &amp; membuat GP dengan kode itu. Tim Admin dan admin melihat semua GP.</p>
       </div>
     </aside>`;
   $("#app").appendChild(layout);
@@ -194,8 +194,7 @@
     $("#admTable").innerHTML = list.length ? `
       <thead><tr>
         <th>Akun &amp; status</th>
-        <th>Hak akses modul <span class="hint">— / Lihat / Edit</span></th>
-        <th>GP Calculation <span class="hint">kategori · kode</span></th>
+        <th>Hak akses modul <span class="hint">— / Lihat / Edit · GP: kategori &amp; kode sales</span></th>
         <th class="adm-act-col">Aksi</th>
       </tr></thead>
       <tbody>${list.map(rowHtml).join("")}</tbody>` : "";
@@ -210,22 +209,22 @@
     const busy = st.busy.has(u.id);
 
     const aksesCell = admin
-      ? `<div class="adm-all">✔ Semua modul (admin) · termasuk hapus data</div>`
+      ? `<div class="adm-all">✔ Semua modul (admin) · termasuk hapus data</div>
+         <div class="adm-mod adm-mod-gp"><span class="adm-mlabel">🧮 GP Calculation</span><div class="adm-gp"><span class="badge b-purple">Tim Admin (semua GP)</span>
+           <input data-kode="${u.id}" value="${esc(d.kode)}" maxlength="5" placeholder="kode sales" aria-label="Kode sales GP" /></div></div>`
       : `<div class="adm-akses ${st.hasAkses ? "" : "off"}">
           ${MODS.map((m) => `<div class="adm-mod"><span class="adm-mlabel">${m.ico} ${esc(m.label)}</span>
             <div class="seg" role="group" aria-label="Akses ${esc(m.label)}">${LEVELS.map(([v, l, t]) =>
               `<button type="button" class="${(d.akses[m.key] || "") === v ? `on lv-${v || "none"}` : ""}" data-u="${u.id}" data-m="${m.key}" data-v="${v}" title="${esc(t)}" ${st.hasAkses ? "" : "disabled"}>${l}</button>`).join("")}</div></div>`).join("")}
+          <div class="adm-mod adm-mod-gp"><span class="adm-mlabel">🧮 GP Calculation</span>
+            <div class="adm-gp">
+              <select data-gp="${u.id}" aria-label="Akses GP Calculation" title="Pembuat hanya melihat & membuat GP dengan kode sales-nya. Tim Admin melihat semua GP.">${GP_OPS.map(([v, l]) => `<option value="${v}" ${d.gp === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+              <input data-kode="${u.id}" value="${esc(d.kode)}" maxlength="5" placeholder="kode sales" aria-label="Kode sales GP" title="Kode sales GP, mis. HS. Pembuat hanya melihat GP dengan kode ini." class="${(d.gp === "hs" || d.gp === "mrp") && !d.kode ? "need" : ""}" />
+            </div></div>
           <select class="adm-preset" data-preset="${u.id}" ${st.hasAkses ? "" : "disabled"} aria-label="Preset hak akses">
             <option value="">⚡ Terapkan preset…</option>
             ${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("")}
           </select>
-        </div>`;
-
-    const gpCell = admin
-      ? `<div class="adm-gp"><span class="badge b-purple">Tim Admin</span><input data-kode="${u.id}" value="${esc(d.kode)}" maxlength="5" placeholder="kode" aria-label="Kode GP" /></div>`
-      : `<div class="adm-gp">
-          <select data-gp="${u.id}" aria-label="Kategori GP" title="HS · ADV = pembuat + lihat HPP · MRP = pembuat tanpa HPP · Tim Admin = proses, cetak, TTD, unggah data">${GP_OPS.map(([v, l]) => `<option value="${v}" ${d.gp === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-          <input data-kode="${u.id}" value="${esc(d.kode)}" maxlength="5" placeholder="kode" aria-label="Kode GP" class="${(d.gp === "hs" || d.gp === "mrp") && !d.kode ? "need" : ""}" />
         </div>`;
 
     const btns = [];
@@ -251,7 +250,6 @@
         <div class="sub2" title="${u.approved_at && u.status === "approved" ? `Disetujui ${fmtDateTime(u.approved_at)}` : ""}">Daftar ${fmtDateTime(u.created_at)}</div>
         ${dirty(u) ? `<div class="sub2 adm-dirty">● belum disimpan</div>` : ""}</div></div></td>
       <td>${aksesCell}</td>
-      <td>${gpCell}</td>
       <td><div class="acts adm-acts">${btns.join("")}</div></td>
     </tr>`;
   }
