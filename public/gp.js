@@ -714,7 +714,7 @@
       }
     }
     if (F.id && tim && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) btn.push(`<button type="button" class="btn light" data-fact="cetakulang">🖨 Cetak ulang (tanpa perubahan)</button>`);
-    if (F.lines.length) btn.splice(1, 0, `<button type="button" class="btn light" data-fact="preview">👁 Preview GP</button>`);
+    btn.splice(1, 0,`<button type="button" class="btn light" data-fact="preview">👁 Preview GP</button>`);
     $("#gpfFoot").innerHTML = btn.join("");
   }
 
