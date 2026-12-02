@@ -433,7 +433,20 @@
     prefillHpp();
     renderForm();
     mForm.hidden = false;
-    if (F.id) loadLogs(F.id);
+    if (F.id) loadLogs(F.id); else isiNomor();
+  }
+
+  // No. GP untuk GP baru: diisi nomor berikutnya (bisa diubah; nomor lebih besar menjadi titik lanjut urutan)
+  async function isiNomor(paksa = false) {
+    if (!F || F.id) return;
+    if (F.noEdited && !paksa) return;
+    const kode = F.h.kode === "__baru" ? (F.h.pic_kode || "").trim().toUpperCase() : F.h.kode;
+    if (!kode) return;
+    const { data, error } = await sb.rpc("gp_nomor_berikut", { p_kode: kode });
+    if (error || !data || !F || F.id) return;
+    F.h.no_gp_baru = data;
+    F.noEdited = false;
+    const el = $('#gpForm [name="no_gp_baru"]'); if (el) el.value = data;
   }
 
   // Barang yang belum punya HPP (mis. GP buatan MRP) diisi Unit Cost (cadangan: rata-rata stok / average ledger); sisanya manual
@@ -498,6 +511,7 @@
         <button type="button" class="close" data-gclose aria-label="Tutup">✕</button></header>
       ${banner}
       <div class="form-grid gp-hgrid">
+        ${!F.id ? `<label>No. GP <span class="hint">otomatis · bisa diubah</span><input name="no_gp_baru" value="${esc(h.no_gp_baru || "")}" placeholder="GP-${esc(h.kode && h.kode !== "__baru" ? h.kode : "KODE")}-${new Date().getFullYear()}-…" autocomplete="off" style="text-transform:uppercase" /></label>` : ""}
         ${!F.id && isTim() ? `<label class="span2">Dibuat untuk (PIC) <span class="hint">nomor GP mengikuti kode PIC</span><select name="kode">${
           [...new Map([...(me()?.gp_kode ? [{ kode: me().gp_kode, nama: `${me().nama} (saya)` }] : []), ...st.kodes].map((k) => [k.kode, k])).values()]
             .map((k) => `<option value="${esc(k.kode)}"${k.kode === h.kode ? " selected" : ""}>${esc(k.kode)} · ${esc(k.nama)}</option>`).join("")}
@@ -671,7 +685,7 @@
   // ---------- Event form ----------
   function readHeaderFields() {
     const f = $("#gpForm");
-    for (const k of ["kode", "pic_kode", "pic_nama", "customer", "project_code", "no_po", "deskripsi", "termin", "deadline", "sales", "bendera", "wapu", "kurs", "catatan"]) {
+    for (const k of ["no_gp_baru", "kode", "pic_kode", "pic_nama", "customer", "project_code", "no_po", "deskripsi", "termin", "deadline", "sales", "bendera", "wapu", "kurs", "catatan"]) {
       const el = f.elements[k];
       if (el) F.h[k] = el.value;
     }
@@ -684,6 +698,14 @@
       $$(".gp-picbaru").forEach((el) => (el.hidden = F.h.kode !== "__baru"));
       const k = F.h.kode === "__baru" ? (F.h.pic_kode || "").toUpperCase() || "?" : F.h.kode;
       const el = $("#gpfNoHint"); if (el) el.textContent = `nomor GP-${k}-${new Date().getFullYear()}-… terbit saat disimpan`;
+      isiNomor(true);
+      return;
+    }
+    if (t.name === "no_gp_baru" && !F.id) {
+      t.value = t.value.trim().toUpperCase();
+      F.h.no_gp_baru = t.value;
+      F.noEdited = !!t.value;
+      if (!t.value) isiNomor(true);
       return;
     }
     if (t.dataset.lk) {
@@ -795,6 +817,7 @@
     const h = F.h;
     const payload = {
       id: F.id, kode: F.id ? undefined : (h.kode === "__baru" ? (h.pic_kode || "").trim().toUpperCase() : h.kode),
+      no_gp: F.id ? undefined : (h.no_gp_baru || "").trim().toUpperCase(),
       pic_nama: !F.id && h.kode === "__baru" ? (h.pic_nama || "").trim() : undefined, customer: h.customer, project_code: h.project_code, deskripsi: h.deskripsi, termin: h.termin, deadline: h.deadline || "",
       sales: h.sales, no_po: h.no_po, bendera: h.bendera, wapu: h.wapu, kurs: h.kurs === "" || h.kurs == null ? "" : String(P.num(h.kurs)),
       tujuan: h.tujuan, moda: h.moda || "laut", berat_volume: h.berat_volume !== false, asuransi: h.asuransi,
@@ -887,7 +910,7 @@
     readHeaderFields();
     const b = hitungBiaya();
     const lines = F.lines.map((l, i) => ({ ...l, urut: i + 1 }));
-    const g = { ...F.h, ...b, berat_ditagih: b.o.ditagih || null, no_gp: F.h.no_gp || `GP-${F.h.kode === "__baru" ? (F.h.pic_kode || "?").toUpperCase() : F.h.kode || "?"}-${new Date().getFullYear()}-…`,
+    const g = { ...F.h, ...b, berat_ditagih: b.o.ditagih || null, no_gp: F.h.no_gp || F.h.no_gp_baru || `GP-${F.h.kode === "__baru" ? (F.h.pic_kode || "?").toUpperCase() : F.h.kode || "?"}-${new Date().getFullYear()}-…`,
       revisi: F.h.revisi || 0, lines, r: ringkas(lines, b) };
     openPreview(g, { id: null, note: "Preview dari isi form saat ini (belum tentu sudah disimpan). Simpan dulu, lalu pakai Simpan & cetak untuk mencetak." });
   }
