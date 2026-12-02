@@ -799,3 +799,11 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 .gp-inline-head h3 { margin: 0; font-size: 15px; }
 .gp-inline-head .btn { margin-left: auto; }
 .gp-inline-prev .gp-prev-wrap { max-height: none; }
+
+/* GP: ongkir editable / ditanggung pembeli, dialog tutup form */
+.gp-kirim { display: inline-flex; align-items: center; gap: 6px; }
+.gp-kirim .gp-num { width: 130px; }
+.gp-kirim.pembeli { opacity: .7; }
+.modal-panel.gp-keluar-panel { width: min(460px, 100%); }
+.gp-keluar-panel p { margin: 4px 0 12px; }
+.gp-keluar-foot { flex-wrap: wrap; }

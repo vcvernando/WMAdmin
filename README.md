@@ -116,7 +116,7 @@ Gabungan tracker PO Principal + pembayaran vendor: satu baris = satu PO ke princ
   `ingest_payment_requests()` (docs/tugas-email-pembayaran.md).
 
 ## GP Calculation (tab 🧮)
-Pengganti file *Form GP Call*. Alur: **Draft** (pembuat) → **Diajukan** → **Diproses Admin** → **Dicetak** → **Proses TTD** (IAM → DGM/GM → Director)
+Pengganti file *Form GP Call*. Alur: **Draft** (pembuat) → **Diajukan** → **Diproses Admin** → **Dicetak** → **Proses TTD** (DGM/GM → Director)
 → **Signed** → **Diserahkan Finance**. GP yang sudah dicetak dan diubah Tim Admin otomatis menjadi revisi `-R1`, `-R2` (versi lama disimpan di `gp_versi`)
 dan perlu dicetak, ditandatangani, serta diserahkan ulang. **Batal** tetap tercatat; nomor tidak dipakai ulang.
 - **Peran** (✅ Approve Akun → kolom *GP Calculation*): kode GP (HS/ADV/MRP), *Pembuat* atau *Tim Admin*, dan izin **HPP**.
@@ -135,6 +135,7 @@ dan perlu dicetak, ditandatangani, serta diserahkan ulang. **Batal** tetap terca
 - **Biaya**: ongkir per tujuan (38 tujuan, Jabodetabek terpisah) dengan berat aktual vs berat volume vs minimum charge; packing kayu =
   volume peti × tarif acuan per m³ (min. per peti); asuransi 0,2% × DPP min. Rp 60.000; **Jabodetabek tanpa packing kayu & asuransi** (berat karton).
   Batas **laba bersih (setelah semua biaya) ÷ DPP < 10%** ditandai *ajukan ke CEO*. Semua angka ada di ⚙ Pengaturan (`gp_pengaturan`).
+  Biaya pengiriman bisa diubah manual (↺ kembali ke hitungan sistem) dan bisa ditandai **ongkir ditanggung pembeli**: angkanya tetap tercatat di GP tapi tidak mengurangi laba.
 - **Cetak**: PDF A4 landscape lewat dialog print browser, hanya Tim Admin dengan HPP terbuka.
 - Migrasi: `supabase/migrations/20261130010000_gp_calculation.sql`. Logika baca Excel: `public/gp-parse.js`; modul: `public/gp.js`.
 
