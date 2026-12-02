@@ -856,11 +856,12 @@
       if (b.dataset.act === "edit") openForm(id); else deletePo(id);
     });
 
-    $$(".modal").forEach((m) => {
+    // modal GP (.gp-modal) mengatur tutupnya sendiri (form GP menanyakan simpan draft dulu)
+    $$(".modal:not(.gp-modal)").forEach((m) => {
       m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-close]")) m.hidden = true; });
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") { closeDrawer(); $$(".modal").forEach((m) => (m.hidden = true)); }
+      if (e.key === "Escape") { closeDrawer(); $$(".modal:not(.gp-modal)").forEach((m) => (m.hidden = true)); }
       const tag = document.activeElement?.tagName;
       if (e.key === "/" && !$("#layout").hidden && !$("#shell").hidden && !["INPUT", "TEXTAREA", "SELECT"].includes(tag)) { e.preventDefault(); $("#q").focus(); }
     });

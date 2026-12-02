@@ -1,5 +1,10 @@
 -- No. GP bisa diisi/diubah saat membuat GP (default = nomor berikutnya). Nomor manual menaikkan counter
 -- ke nomor terbesar, jadi GP berikutnya lanjut dari nomor terakhir.
+-- Ongkir ditanggung pembeli: biaya kirim tetap dicatat (bisa diubah manual) tapi tidak dihitung sebagai biaya.
+
+alter table public.gp_header
+  add column if not exists ongkir_pembeli boolean not null default false,
+  add column if not exists ongkir_manual boolean not null default false;
 
 create or replace function public.gp_nomor_berikut(p_kode text)
 returns text language plpgsql stable security definer set search_path = '' as $$
@@ -109,6 +114,8 @@ begin
     berat_volume = coalesce((p ->> 'berat_volume')::boolean, true),
     asuransi = (p ->> 'asuransi')::boolean,
     biaya_kirim = greatest(coalesce(nullif(p ->> 'biaya_kirim', '')::numeric, 0), 0),
+    ongkir_pembeli = coalesce((p ->> 'ongkir_pembeli')::boolean, false),
+    ongkir_manual = coalesce((p ->> 'ongkir_manual')::boolean, false),
     biaya_packing = greatest(coalesce(nullif(p ->> 'biaya_packing', '')::numeric, 0), 0),
     biaya_asuransi = greatest(coalesce(nullif(p ->> 'biaya_asuransi', '')::numeric, 0), 0),
     biaya_insentif = greatest(coalesce(nullif(p ->> 'biaya_insentif', '')::numeric, 0), 0),
@@ -153,5 +160,75 @@ begin
   return jsonb_build_object('id', v_h.id, 'no_gp', v_h.no_gp, 'revisi', v_h.revisi, 'status', v_h.status);
 end; $$;
 
+-- Tanda tangan cukup DGM/GM + Director (kolom IAM dihapus dari form)
+create or replace function public.gp_aksi(p_id bigint, p_aksi text, p_data jsonb default '{}'::jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_akses text := public.gp_akses();
+  v_nama text;
+  v_h public.gp_header;
+  v_catatan text := nullif(btrim(coalesce(p_data ->> 'catatan', '')), '');
+  v_aksi text;
+  v_iam date; v_dgm date; v_dir date;
+begin
+  if v_akses is null then raise exception 'Akun Anda belum punya akses GP Calculation.'; end if;
+  select nama into v_nama from public.profiles where id = v_uid;
+  select * into v_h from public.gp_header where id = p_id for update;
+  if not found then raise exception 'GP tidak ditemukan.'; end if;
 
+  if p_aksi = 'ajukan' then
+    if v_h.status <> 'Draft' then raise exception 'Hanya GP berstatus Draft yang bisa diajukan.'; end if;
+    if v_akses <> 'tim_admin' and v_h.dibuat_oleh is distinct from v_uid and v_h.kode is distinct from (select gp_kode from public.profiles where id = v_uid) then raise exception 'Hanya pembuat yang bisa mengajukan GP ini.'; end if;
+    if not exists (select 1 from public.gp_line where gp_id = p_id) then raise exception 'Tambahkan minimal 1 barang sebelum mengajukan.'; end if;
+    update public.gp_header set status = 'Diajukan', tgl_diajukan = now(), updated_at = now(), updated_by = v_uid where id = p_id returning * into v_h;
+    v_aksi := 'Diajukan ke Tim Admin';
+  elsif p_aksi = 'kembalikan' then
+    if v_akses <> 'tim_admin' then raise exception 'Hanya Tim Admin yang bisa mengembalikan GP.'; end if;
+    if v_h.status not in ('Diajukan', 'Diproses Admin') then raise exception 'GP yang sudah dicetak tidak bisa dikembalikan; edit saja untuk membuat revisi.'; end if;
+    update public.gp_header set status = 'Draft', updated_at = now(), updated_by = v_uid where id = p_id returning * into v_h;
+    v_aksi := 'Dikembalikan ke pembuat';
+  elsif p_aksi = 'batal' then
+    if v_h.status in ('Batal', 'Diserahkan Finance') then raise exception 'GP ini tidak bisa dibatalkan.'; end if;
+    if v_akses <> 'tim_admin' and ((v_h.dibuat_oleh is distinct from v_uid and v_h.kode is distinct from (select gp_kode from public.profiles where id = v_uid)) or v_h.status not in ('Draft', 'Diajukan')) then
+      raise exception 'Pembuat hanya bisa membatalkan GP yang masih Draft atau Diajukan.';
+    end if;
+    update public.gp_header set status = 'Batal', updated_at = now(), updated_by = v_uid where id = p_id returning * into v_h;
+    v_aksi := 'Dibatalkan';
+  elsif p_aksi = 'cetak' then
+    if v_akses <> 'tim_admin' then raise exception 'Hanya Tim Admin yang bisa mencetak GP.'; end if;
+    if not public.gp_hpp_terbuka() then raise exception 'Buka HPP dulu (password HPP) sebelum mencetak.'; end if;
+    if v_h.status in ('Draft', 'Batal') then raise exception 'GP berstatus % tidak bisa dicetak.', v_h.status; end if;
+    update public.gp_header set tgl_cetak = now(),
+      status = case when status in ('Diajukan', 'Diproses Admin') then 'Dicetak' else status end,
+      updated_at = now(), updated_by = v_uid
+      where id = p_id returning * into v_h;
+    v_aksi := format('Dicetak (R%s)', v_h.revisi);
+  elsif p_aksi = 'ttd' then
+    if v_akses <> 'tim_admin' then raise exception 'Hanya Tim Admin yang mencatat tanda tangan.'; end if;
+    if v_h.status not in ('Dicetak', 'Proses TTD', 'Signed') then raise exception 'Cetak GP dulu sebelum mencatat tanda tangan.'; end if;
+    v_iam := nullif(p_data ->> 'iam', '')::date; v_dgm := nullif(p_data ->> 'dgm', '')::date; v_dir := nullif(p_data ->> 'dir', '')::date;
+    update public.gp_header set ttd_iam = v_iam, ttd_dgm = v_dgm, ttd_dir = v_dir,
+      tgl_signed = case when v_dgm is not null and v_dir is not null then greatest(v_dgm, v_dir) end,
+      status = case when v_dgm is not null and v_dir is not null then 'Signed'
+                    when coalesce(v_dgm, v_dir) is not null then 'Proses TTD' else 'Dicetak' end,
+      updated_at = now(), updated_by = v_uid
+      where id = p_id returning * into v_h;
+    v_aksi := 'Tanda tangan dicatat';
+  elsif p_aksi = 'serah' then
+    if v_akses <> 'tim_admin' then raise exception 'Hanya Tim Admin yang mencatat serah ke Finance.'; end if;
+    if v_h.status <> 'Signed' then raise exception 'GP harus Signed (tanda tangan lengkap) sebelum diserahkan ke Finance.'; end if;
+    if nullif(btrim(coalesce(p_data ->> 'penerima', '')), '') is null then raise exception 'Isi nama penerima di Finance.'; end if;
+    update public.gp_header set status = 'Diserahkan Finance',
+      tgl_serah_finance = coalesce(nullif(p_data ->> 'tanggal', '')::date, (now() at time zone 'Asia/Jakarta')::date),
+      penerima_finance = btrim(p_data ->> 'penerima'), updated_at = now(), updated_by = v_uid
+      where id = p_id returning * into v_h;
+    v_aksi := format('Diserahkan ke Finance (%s)', v_h.penerima_finance);
+  else
+    raise exception 'Aksi tidak dikenal: %', p_aksi;
+  end if;
+
+  insert into public.gp_log (gp_id, aksi, status, catatan, oleh_nama) values (p_id, v_aksi, v_h.status, v_catatan, v_nama);
+  return jsonb_build_object('id', v_h.id, 'status', v_h.status);
+end; $$;
 
