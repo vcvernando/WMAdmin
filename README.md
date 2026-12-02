@@ -136,7 +136,8 @@ dan perlu dicetak, ditandatangani, serta diserahkan ulang. **Batal** tetap terca
   volume peti × tarif acuan per m³ (min. per peti); asuransi 0,2% × DPP min. Rp 60.000; **Jabodetabek tanpa packing kayu & asuransi** (berat karton).
   Batas **laba bersih (setelah semua biaya) ÷ DPP < 10%** ditandai *ajukan ke CEO*. Semua angka ada di ⚙ Pengaturan (`gp_pengaturan`).
   Biaya pengiriman bisa diubah manual (↺ kembali ke hitungan sistem) dan bisa ditandai **ongkir ditanggung pembeli**: angkanya tetap tercatat di GP tapi tidak mengurangi laba.
-- **Cetak**: PDF A4 landscape lewat dialog print browser, hanya Tim Admin dengan HPP terbuka.
+  Packing kayu & asuransi bisa dicentang/tidak. Dasar asuransi = DPP barang saja: baris jasa, teskom, lisensi, langganan, instalasi tidak dihitung.
+- **Cetak**: PDF A4 landscape 1 lembar (diperkecil otomatis bila perlu; hanya GP dengan barang sangat banyak yang lebih dari 1 lembar), hanya Tim Admin dengan HPP terbuka.
 - Migrasi: `supabase/migrations/20261130010000_gp_calculation.sql`. Logika baca Excel: `public/gp-parse.js`; modul: `public/gp.js`.
 
 ## COS Retur (tab ↩)
