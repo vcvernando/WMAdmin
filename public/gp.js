@@ -511,26 +511,23 @@
         <button type="button" class="close" data-gclose aria-label="Tutup">✕</button></header>
       ${banner}
       <div class="form-grid gp-hgrid">
-        ${!F.id ? `<label>No. GP <span class="hint">otomatis · bisa diubah</span><input name="no_gp_baru" value="${esc(h.no_gp_baru || "")}" placeholder="GP-${esc(h.kode && h.kode !== "__baru" ? h.kode : "KODE")}-${new Date().getFullYear()}-…" autocomplete="off" style="text-transform:uppercase" /></label>` : ""}
         ${!F.id && isTim() ? `<label class="span2">Dibuat untuk (PIC) <span class="hint">nomor GP mengikuti kode PIC</span><select name="kode">${
           [...new Map([...(me()?.gp_kode ? [{ kode: me().gp_kode, nama: `${me().nama} (saya)` }] : []), ...st.kodes].map((k) => [k.kode, k])).values()]
             .map((k) => `<option value="${esc(k.kode)}"${k.kode === h.kode ? " selected" : ""}>${esc(k.kode)} · ${esc(k.nama)}</option>`).join("")}
           <option value="__baru"${h.kode === "__baru" ? " selected" : ""}>＋ PIC baru…</option></select></label>
         <label class="gp-picbaru" ${h.kode === "__baru" ? "" : "hidden"}>Kode PIC baru <span class="hint">2–5 huruf</span><input name="pic_kode" maxlength="5" value="${esc(h.pic_kode || "")}" style="text-transform:uppercase" /></label>
         <label class="gp-picbaru" ${h.kode === "__baru" ? "" : "hidden"}>Nama PIC baru<input name="pic_nama" value="${esc(h.pic_nama || "")}" /></label>` : ""}
+        ${!F.id ? `<label>No. GP <span class="hint">otomatis · bisa diubah</span><input name="no_gp_baru" value="${esc(h.no_gp_baru || "")}" placeholder="GP-${esc(h.kode && h.kode !== "__baru" ? h.kode : "KODE")}-${new Date().getFullYear()}-…" autocomplete="off" style="text-transform:uppercase" /></label>` : ""}
         <label class="span2">Name Customer<input name="customer" value="${v("customer")}" ${dis} list="gpDlCust" autocomplete="off" /></label>
         <label>Project Code<input name="project_code" value="${v("project_code")}" ${dis} /></label>
         <label>No PO / SPK<input name="no_po" value="${v("no_po")}" ${dis} /></label>
         <label class="span2">Description<input name="deskripsi" value="${v("deskripsi")}" ${dis} /></label>
         <label>Termin<input name="termin" value="${v("termin")}" ${dis} placeholder="mis. TOP 30 hari" /></label>
         <label>Deadline<input name="deadline" type="date" value="${v("deadline")}" ${dis} /></label>
-        <label>Sales<input name="sales" value="${v("sales")}" ${dis} list="gpDlSales" autocomplete="off" /></label>
         <label>Bendera<input name="bendera" value="${v("bendera")}" ${dis} list="gpDlBendera" /></label>
         <label>Wapu / Non Wapu<select name="wapu" ${dis}><option value="">–</option>${["Non Wapu", "Wapu"].map((x) => `<option${h.wapu === x ? " selected" : ""}>${x}</option>`).join("")}</select></label>
-        <label>Kurs IDR–USD<input name="kurs" inputmode="decimal" value="${h.kurs ?? ""}" ${dis} /></label>
       </div>
       <datalist id="gpDlCust">${[...new Set(st.headers.map((x) => x.customer).filter(Boolean))].map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
-      <datalist id="gpDlSales">${[...new Set(st.headers.map((x) => x.sales).filter(Boolean))].map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
       <datalist id="gpDlBendera"><option value="IVP"><option value="KIM"><option value="ISS"><option value="ISP"><option value="MVI"></datalist>
       ${ed ? `<div class="gp-search"><span aria-hidden="true">🔍</span><input id="gpfSearch" type="search" autocomplete="off" placeholder="Cari barang dari Search Desc, deskripsi, atau No. Item, lalu Enter" aria-controls="gpfSugg" aria-expanded="false" /><ul class="gp-sugg" id="gpfSugg" role="listbox" hidden></ul></div>` : ""}
       <div class="table-wrap gp-lines-wrap"><table class="gp-lines" id="gpfLines"></table></div>
@@ -539,7 +536,8 @@
       <section id="gpfProses"></section>
       ${F.id ? `<details class="gp-log"><summary>Riwayat</summary><ol id="gpfLog"><li class="muted">Memuat…</li></ol></details>` : ""}
       <p class="auth-msg" id="gpfMsg" role="alert"></p>
-      <footer class="modal-foot gp-foot" id="gpfFoot"></footer>`;
+      <footer class="modal-foot gp-foot" id="gpfFoot"></footer>
+      <section class="gp-inline-prev" id="gpfPrev" hidden></section>`;
     renderLines();
     renderProses();
     renderFoot();
@@ -678,7 +676,7 @@
       }
     }
     if (F.id && tim && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) btn.push(`<button type="button" class="btn light" data-fact="cetakulang">🖨 Cetak ulang (tanpa perubahan)</button>`);
-    if (seeHpp() && F.lines.length) btn.splice(1, 0, `<button type="button" class="btn light" data-fact="preview">👁 Preview cetak</button>`);
+    if (F.lines.length) btn.splice(1, 0, `<button type="button" class="btn light" data-fact="preview">👁 Preview GP</button>`);
     $("#gpfFoot").innerHTML = btn.join("");
   }
 
@@ -698,6 +696,7 @@
       $$(".gp-picbaru").forEach((el) => (el.hidden = F.h.kode !== "__baru"));
       const k = F.h.kode === "__baru" ? (F.h.pic_kode || "").toUpperCase() || "?" : F.h.kode;
       const el = $("#gpfNoHint"); if (el) el.textContent = `nomor GP-${k}-${new Date().getFullYear()}-… terbit saat disimpan`;
+      const inp = $('#gpForm [name="no_gp_baru"]'); if (inp) inp.placeholder = `GP-${k}-${new Date().getFullYear()}-…`;
       isiNomor(true);
       return;
     }
@@ -740,6 +739,7 @@
     if (a === "cetak") return simpan({ cetak: true });
     if (a === "cetakulang") return previewSaved(F.id);
     if (a === "preview") return previewForm();
+    if (a === "preview-tutup") { $("#gpfPrev").hidden = true; return; }
     if (a === "batal" || a === "kembalikan") return aksiStatus(a);
     if (a === "ttd") return simpanTtd();
     if (a === "serah") return serah();
@@ -912,7 +912,12 @@
     const lines = F.lines.map((l, i) => ({ ...l, urut: i + 1 }));
     const g = { ...F.h, ...b, berat_ditagih: b.o.ditagih || null, no_gp: F.h.no_gp || F.h.no_gp_baru || `GP-${F.h.kode === "__baru" ? (F.h.pic_kode || "?").toUpperCase() : F.h.kode || "?"}-${new Date().getFullYear()}-…`,
       revisi: F.h.revisi || 0, lines, r: ringkas(lines, b) };
-    openPreview(g, { id: null, note: "Preview dari isi form saat ini (belum tentu sudah disimpan). Simpan dulu, lalu pakai Simpan & cetak untuk mencetak." });
+    const box = $("#gpfPrev");
+    box.innerHTML = `<div class="gp-inline-head"><h3>👁 Preview GP</h3><span class="hint">dari isi form saat ini${seeHpp() ? "" : " · HPP tidak ditampilkan (HPP terkunci / tidak berizin)"}</span>
+      <button type="button" class="btn light sm" data-fact="preview-tutup">Tutup preview</button></div>
+      <div class="gp-prev-wrap"><div class="gp-prev-page">${printHtml(g)}</div></div>`;
+    box.hidden = false;
+    box.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   $("#gpPrevPrint").addEventListener("click", async () => {
     if (!prevId) return;
@@ -943,7 +948,7 @@
     const f = [
       ["Name Customer", g.customer], ["Project Code", g.project_code], ["Tgl Approval GP", g.tgl_signed ? fmtDate(g.tgl_signed) : ""], ["Bendera", g.bendera],
       ["Description", g.deskripsi], ["Termin", g.termin], ["Tgl Revisi GP", g.tgl_revisi ? fmtDate(g.tgl_revisi) : ""], ["Wapu/Non Wapu", g.wapu],
-      ["Sales", g.sales], ["Deadline", g.deadline ? fmtDate(g.deadline) : ""], ["No PO/SPK", g.no_po], ["Kurs IDR–USD", g.kurs ? rp(g.kurs) : ""],
+      ["Deadline", g.deadline ? fmtDate(g.deadline) : ""], ["No PO/SPK", g.no_po],
       ["Tujuan kirim", g.tujuan], ["Moda", g.moda === "udara" ? "Udara" : "Laut / Darat"], ["Dibuat oleh", `${g.kode} · ${g.dibuat_nama || ""}`], ["HPP per", cfg.item_tanggal ? `${fmtDate(cfg.item_tanggal)} (Unit Cost item list)` : ""],
     ];
     const ops = [["Biaya pengiriman", g.biaya_kirim, g.tujuan ? `${g.tujuan}${g.berat_ditagih ? `, ${nf.format(g.berat_ditagih)} kg` : ""}` : ""], ["Packing kayu", g.biaya_packing], ["Asuransi", g.biaya_asuransi],
