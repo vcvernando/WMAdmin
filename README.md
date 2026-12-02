@@ -127,7 +127,7 @@ dan perlu dicetak, ditandatangani, serta diserahkan ulang. **Batal** tetap terca
   memasukkan password HPP (berlaku 8 jam, bisa diubah; 5x salah = dikunci 15 menit; terkunci lagi saat Keluar). Password dibuat/diganti admin
   (🔒 Password HPP); mengganti password mengunci HPP di semua akun. Akun tanpa izin HPP (MRP) tidak menerima angka HPP sama sekali:
   kolom HPP estimate & laba kotor diisi Tim Admin.
-- **HPP** = rata-rata stok dari item ledger (Σ Cost Amount Remaining ÷ Σ Remaining Quantity, item ber-stok, nilai ≤ Rp 1 dianggap kosong).
+- **HPP estimate** = **Unit Cost** di item list (harga average). Bila Unit Cost kosong / ≤ Rp 1: rata-rata stok item ledger (Σ Cost Amount Remaining ÷ Σ Remaining Quantity), lalu average ledger terakhir.
   Barang tanpa stok diisi manual. HPP disimpan per baris GP (snapshot), jadi unggahan berikutnya tidak mengubah GP lama.
 - **⬆ Unggah data** (Tim Admin): satu file Excel berisi item list dan/atau item ledger, dikenali dari judul kolom. Pratinjau dulu, lalu simpan.
   Item list di-upsert per No. Item; item ledger **mengganti** seluruh data stok & HPP (file tidak disimpan, riwayat di `gp_unggah_log`).
