@@ -787,3 +787,5 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 .gpp-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 8px; color: #666; border-top: 1px solid #bbb; padding-top: 3px; }
 
 .gp-src { display: block; font-size: 10px; color: var(--orange); margin-top: 2px; text-align: right; }
+.adm-mod-gp { border-top: 1px dashed var(--line); padding-top: 5px; margin-top: 2px; }
+.adm-mod-gp .adm-gp { min-width: 0; width: 280px; grid-template-columns: minmax(0, 1fr) 72px; }

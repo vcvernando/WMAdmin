@@ -185,8 +185,11 @@
       if (isTim()) { const r = await sb.rpc("gp_daftar_kode"); st.kodes = r.data || []; }
       st.items = items;
       st.itemMap = new Map(items.map((i) => [i.no, i]));
-      st.headers = headers;
-      st.lines = lines;
+      // Pembuat hanya melihat GP dengan kode sales-nya; Tim Admin melihat semua
+      const kodeSaya = me()?.gp_kode;
+      st.headers = st.akses === "pembuat" ? headers.filter((h) => h.kode === kodeSaya) : headers;
+      const ids = new Set(st.headers.map((h) => h.id));
+      st.lines = lines.filter((l) => ids.has(l.gp_id));
       await loadHpp();
       st.loaded = true;
       $("#gpAsOf").textContent = `GP · dimuat ${fmtDateTime(new Date().toISOString())}`;
@@ -334,6 +337,7 @@
     if (!it) parts.push(`<span class="gp-chip warn">Belum ada item list (Unit Cost = HPP estimate).${isTim() ? "" : " Tim Admin perlu mengunggahnya."}</span>${isTim() ? `<button class="btn light sm" data-gact="unggah">Unggah sekarang</button>` : ""}`);
     else parts.push(chip("HPP (Unit Cost item list)", it));
     if (lt) parts.push(chip("Stok item ledger", lt));
+    if (st.akses === "pembuat" && me()?.gp_kode) parts.push(`<span class="gp-chip">Menampilkan GP kode <strong>${esc(me().gp_kode)}</strong></span>`);
     if (!me()?.gp_kode && !isTim()) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di 👥 Kelola Akun &amp; Akses → kolom GP Calculation." : "Minta admin mengisinya di Kelola Akun &amp; Akses."}</span>`);
     $("#gpBanner").innerHTML = parts.join("");
   }
@@ -353,6 +357,7 @@
       <div class="label">${x.label}</div><div class="value">${all.filter(x.f).length}</div></button>`).join("");
     const kodes = [...new Set(st.headers.map((h) => h.kode))].sort();
     fillSelect("#gpBy", kodes, "Semua pembuat", st.by);
+    $("#gpBy").hidden = st.akses === "pembuat";
     fillSelect("#gpStatus", Object.keys(STATUS), "Semua status", st.status);
     $("#gpView").value = st.view;
     $("#gpView").disabled = !!st.kpi;
