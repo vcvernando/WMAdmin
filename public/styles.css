@@ -754,6 +754,8 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 /* Cetakan GP (A4 landscape) — hanya tampil saat mencetak */
 #gpPrint { display: none; }
 @media print {
+  body.gp-printing > :not(#gpPrint) { display: none !important; }
+  body.gp-printing .gpp-t tr, body.gp-printing .gpp-bottom, body.gp-printing .gpp-sign, body.gp-printing .gpp-fin { break-inside: avoid; }
   body.gp-printing #app, body.gp-printing .modal, body.gp-printing .drawer, body.gp-printing .toast, body.gp-printing .auth-screen { display: none !important; }
   body.gp-printing #gpPrint { display: block !important; }
 }

@@ -278,6 +278,10 @@
     }
     return { total: Math.round(total), m3, peti };
   }
+  // Baris jasa / teskom / lisensi / langganan tidak ikut dasar asuransi
+  const JASA_RE = /(jasa|servi[cs]e|teskom|tes\s*kom|testing|commissioning|licen[cs]|lisensi|subscription|langganan|instalasi|installation)/i;
+  const isJasa = (l) => JASA_RE.test([l.search_desc, l.deskripsi, st.itemMap.get(l.item_no)?.kategori].filter(Boolean).join(" "));
+  const dppBarang = (lines) => lines.reduce((a, l) => a + (isJasa(l) ? 0 : (+l.qty || 0) * (+l.harga_jual || 0)), 0);
   const asuransiOf = (dpp, on) => (on ? Math.max(dpp * (+st.cfg?.asuransi_persen || 0), +st.cfg?.asuransi_min || 0) : 0);
 
   // ringkasan satu GP dari baris + biaya (header tersimpan, atau form)
@@ -516,15 +520,17 @@
   // biaya otomatis (kirim, packing, asuransi) mengikuti barang & tujuan
   function hitungBiaya() {
     const h = F.h;
-    const dpp = F.lines.reduce((a, l) => a + (+l.qty || 0) * (+l.harga_jual || 0), 0);
+    const dppAs = dppBarang(F.lines);
+    const nJasa = F.lines.filter(isJasa).length;
     const o = hitungOngkir(formItems(), h.tujuan, h.moda, h.berat_volume !== false);
     const pk = hitungPacking(formItems());
     const jabo = h.tujuan === JABO;
     const asurOn = h.asuransi == null ? !!h.tujuan && !jabo : h.asuransi;
+    const packOn = h.packing == null ? !!h.tujuan && !jabo : h.packing;
     return {
-      o, pk, jabo, asurOn,
+      o, pk, jabo, asurOn, packOn, dppAs, nJasa,
       biaya_kirim: h.ongkir_manual ? Math.max(0, +h.biaya_kirim || 0) : o.biaya, ongkir_manual: !!h.ongkir_manual, ongkir_pembeli: !!h.ongkir_pembeli,
-      biaya_packing: jabo || !h.tujuan ? 0 : pk.total, biaya_asuransi: Math.round(asuransiOf(dpp, asurOn)),
+      biaya_packing: packOn ? pk.total : 0, biaya_asuransi: Math.round(asuransiOf(dppAs, asurOn)),
       biaya_insentif: +h.biaya_insentif || 0, biaya_instalasi: +h.biaya_instalasi || 0, biaya_lain: +h.biaya_lain || 0,
     };
   }
@@ -627,8 +633,8 @@
     const o = b.o;
     const kirimInfo = !h.tujuan ? "pilih tujuan kirim" : o.na ? "tidak ada tarif udara untuk tujuan ini" : !formItems().length ? "belum ada barang dengan kategori berat"
       : `${b.jabo ? "karton" : "kayu"} · ${nf.format(o.ditagih)} kg ditagih × Rp ${rp(o.tarif)} · ${o.waktu} hari`;
-    const pkInfo = !h.tujuan ? "" : b.jabo ? "tidak perlu untuk Jabodetabek" : `estimasi acuan · ${b.pk.peti} peti · ${nf1.format(b.pk.m3)} m³`;
-    const asInfo = b.asurOn ? `${nf1.format((+st.cfg.asuransi_persen || 0) * 100)}% × DPP, min. Rp ${rp(st.cfg.asuransi_min)}` : b.jabo ? "tidak perlu untuk Jabodetabek" : "tidak diasuransikan";
+    const pkInfo = b.packOn ? `estimasi acuan · ${b.pk.peti} peti · ${nf1.format(b.pk.m3)} m³` : b.jabo && h.packing == null ? "tidak perlu untuk Jabodetabek" : "tanpa packing kayu";
+    const asInfo = b.asurOn ? `${nf1.format((+st.cfg.asuransi_persen || 0) * 100)}% × DPP barang Rp ${rp(b.dppAs)}${b.nJasa ? ` (tanpa ${b.nJasa} baris jasa/teskom/lisensi)` : ""}, min. Rp ${rp(st.cfg.asuransi_min)}` : b.jabo && h.asuransi == null ? "tidak perlu untuk Jabodetabek" : "tidak diasuransikan";
     const ops = (b.ongkir_pembeli ? 0 : b.biaya_kirim) + b.biaya_packing + b.biaya_asuransi + b.biaya_insentif + b.biaya_instalasi + b.biaya_lain;
     const kirimNote = [b.ongkir_manual ? `diubah manual${+o.biaya > 0 ? ` · hitungan sistem Rp ${rp(o.biaya)}` : ""}` : kirimInfo, b.ongkir_pembeli ? "ditanggung pembeli · tidak masuk biaya" : ""].filter(Boolean).join(" · ");
     $("#gpfOps").innerHTML = `<h3>Biaya operasional</h3>
@@ -639,7 +645,7 @@
           ? `<input class="gp-num" type="number" min="0" step="10000" data-hk="biaya_kirim" value="${b.biaya_kirim}" aria-label="Biaya pengiriman" />${b.ongkir_manual ? `<button type="button" class="btn light sm" data-fact="ongkir-auto" title="Kembali ke hitungan sistem">↺ otomatis</button>` : ""}`
           : rp(b.biaya_kirim)}</span></div>
       <div class="gp-kv"><span>Ongkir ditanggung pembeli<small>biaya kirim tidak mengurangi laba</small></span><span><label class="check sm"><input type="checkbox" data-hk="ongkir_pembeli" ${b.ongkir_pembeli ? "checked" : ""} ${dis} /> ya</label></span></div>
-      <div class="gp-kv"><span>Packing kayu<small>${esc(pkInfo)}</small></span><span>${rp(b.biaya_packing)}</span></div>
+      <div class="gp-kv"><span>Packing kayu<small>${esc(pkInfo)}</small></span><span><label class="check sm"><input type="checkbox" data-hk="packing" ${b.packOn ? "checked" : ""} ${dis} /> ${rp(b.biaya_packing)}</label></span></div>
       <div class="gp-kv"><span>Asuransi<small>${esc(asInfo)}</small></span><span><label class="check sm"><input type="checkbox" data-hk="asuransi" ${b.asurOn ? "checked" : ""} ${dis} /> ${rp(b.biaya_asuransi)}</label></span></div>
       ${[["biaya_insentif", "Cadangan insentif"], ["biaya_instalasi", "Instalasi & teknisi"], ["biaya_lain", "Biaya lain-lain"]].map(([k, lb]) =>
         `<div class="gp-kv"><span>${lb}</span><span>${ed ? `<input class="gp-num" type="number" min="0" step="10000" data-hk="${k}" value="${+h[k] || 0}" aria-label="${lb}" />` : rp(h[k])}</span></div>`).join("")}
@@ -756,7 +762,8 @@
     }
     if (t.dataset.hk) {
       const k = t.dataset.hk;
-      if (k === "tujuan") { F.h.tujuan = t.value; F.h.asuransi = null; }
+      if (k === "tujuan") { F.h.tujuan = t.value; F.h.asuransi = null; F.h.packing = null; }
+      else if (k === "packing") F.h.packing = t.checked;
       else if (k === "moda") F.h.moda = t.value;
       else if (k === "berat_volume") F.h.berat_volume = t.checked;
       else if (k === "asuransi") F.h.asuransi = t.checked;
@@ -861,7 +868,7 @@
       no_gp: F.id ? undefined : (h.no_gp_baru || "").trim().toUpperCase(),
       pic_nama: !F.id && h.kode === "__baru" ? (h.pic_nama || "").trim() : undefined, customer: h.customer, project_code: h.project_code, deskripsi: h.deskripsi, termin: h.termin, deadline: h.deadline || "",
       sales: h.sales, no_po: h.no_po, bendera: h.bendera, wapu: h.wapu, kurs: h.kurs === "" || h.kurs == null ? "" : String(P.num(h.kurs)),
-      tujuan: h.tujuan, moda: h.moda || "laut", berat_volume: h.berat_volume !== false, asuransi: h.asuransi,
+      tujuan: h.tujuan, moda: h.moda || "laut", berat_volume: h.berat_volume !== false, asuransi: h.asuransi, packing: h.packing ?? null,
       biaya_kirim: b.biaya_kirim, ongkir_manual: b.ongkir_manual, ongkir_pembeli: b.ongkir_pembeli, biaya_packing: b.biaya_packing, biaya_asuransi: b.biaya_asuransi,
       biaya_insentif: b.biaya_insentif, biaya_instalasi: b.biaya_instalasi, biaya_lain: b.biaya_lain, berat_ditagih: b.o.ditagih || "",
       catatan: h.catatan,
@@ -977,11 +984,28 @@
     const h = st.headers.find((x) => x.id === id);
     const g = enrich(h);
     printBox.innerHTML = printHtml(g);
+    fitPrint();
     document.body.classList.add("gp-printing");
     const done = () => { document.body.classList.remove("gp-printing"); window.removeEventListener("afterprint", done); };
     window.addEventListener("afterprint", done);
     setTimeout(() => { window.print(); setTimeout(done, 1000); }, 50);
   }
+
+  // Muat 1 lembar A4 landscape (area cetak 277 × 190 mm): perkecil bila perlu, kecuali barangnya sangat banyak
+  function fitPrint() {
+    const el = printBox.querySelector(".gpp");
+    if (!el) return;
+    el.style.zoom = "";
+    const old = printBox.style.cssText;
+    printBox.style.cssText = "display:block;position:absolute;left:-10000px;top:0;width:277mm";
+    const mm = printBox.offsetWidth / 277;
+    const h = el.scrollHeight, maxH = 186 * mm;
+    printBox.style.cssText = old;
+    if (h <= maxH) return;
+    const z = maxH / h;
+    el.style.zoom = String(z >= 0.62 ? z : 0.8);
+  }
+  W.gpFitPrint = fitPrint;
 
   function printHtml(g) {
     const cfg = st.cfg, r = g.r;
@@ -997,7 +1021,7 @@
       ["Cadangan insentif", g.biaya_insentif], ["Instalasi & teknisi", g.biaya_instalasi], ["Biaya lain-lain", g.biaya_lain]];
     const sign = [["Dibuat oleh", g.kode], ["DGM / GM", cfg.approver_dgm || ""], ["Director", cfg.approver_dir || ""]];
     return `<div class="gpp">
-      <div class="gpp-head"><div><h1>GP CALCULATION</h1></div>
+      <div class="gpp-head"><div><h1>GP CALCULATION GLOBAL BRAND</h1></div>
         <div class="gpp-no"><b>${esc(noGp(g))}</b><span>Revisi ${g.revisi} · ${esc(g.status)}</span></div></div>
       <div class="gpp-fields">${f.map(([k, v]) => `<div><span>${k}</span><span>${esc(v || "")}</span></div>`).join("")}</div>
       <table class="gpp-t"><thead>
