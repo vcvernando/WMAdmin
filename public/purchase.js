@@ -276,7 +276,6 @@
   function render() {
     if (!st.loaded) return;
     renderKpis();
-    renderSide();
     renderTable(sorted(filtered()));
     syncControls();
   }
@@ -298,39 +297,6 @@
   const payFlagBadges = (r, max = 2) => r.flags.filter((f) => f !== "data" || r.flags.length === 1).slice(0, max)
     .map((f) => `<span class="badge ${PFLAG[f].badge}">${PFLAG[f].label}</span>`).join(" ");
   const terminBadge = (p) => p.terminEff ? `<span class="badge ${p.cbd ? "b-orange" : "b-gray"}" title="${p.terminAsumsi ? "Termin belum diisi, vendor eksternal dianggap CBD" : "Termin"}">${esc(p.terminEff)}${p.terminEff === "TOP" && p.top != null ? ` ${p.top}` : ""}${p.terminAsumsi ? "?" : ""}</span>` : "";
-
-  function renderSide() {
-    const rows = st.rows.filter((r) => !r.internal && !r.selesai);
-    const now = today();
-    const thisThu = addDays(mondayOf(now), 3);
-    const nextThu = addDays(thisThu, 7);
-    const inWeek = (x, thu) => x.rencana && x.rencana >= addDays(thu, -3) && x.rencana < addDays(thu, 4);
-    const pays = rows.flatMap((r) => r.openPays.map((x) => ({ x, r })));
-    const late = (x) => x.flags.includes("terlewat") || x.flags.includes("lewat");
-    const groups = [
-      { key: "telat", title: "⚠ Terlewat / lewat jatuh tempo", color: "#c62828", items: pays.filter(({ x }) => late(x)) },
-      { key: "tertahan", title: "PO tertahan bayar (CBD)", color: "#d9730d", items: rows.filter((r) => r.flags.includes("tertahan")).map((r) => ({ x: r.urgent, r })) },
-      { key: "ini", title: `Kamis/Jumat ini · ${fmtDate(toIso(thisThu))}`, color: "#7a3ff2", items: pays.filter(({ x }) => inWeek(x, thisThu) && !late(x)) },
-      { key: "depan", title: `Minggu depan · ${fmtDate(toIso(nextThu))}`, color: "#1f5eff", items: pays.filter(({ x }) => inWeek(x, nextThu)) },
-      { key: "ajukan", title: "Siap, belum diajukan", color: "#0e9aa7", items: pays.filter(({ x }) => x.flags.includes("ajukan") && !late(x) && !inWeek(x, thisThu) && !inWeek(x, nextThu)) },
-    ];
-    $("#payTiles").innerHTML = groups.slice(0, 4).map((g) => `
-      <button class="rem-tile" data-pgroup="${g.key}" style="--c:${g.color}"><div class="n">${g.items.length}</div><div class="t">${esc(g.title.replace(/ ·.*/, "").replace("⚠ ", ""))}</div></button>`).join("");
-    const item = ({ x, r }, color) => `
-      <button class="rem-item" data-rid="${r.id}" style="--c:${color}">
-        <div class="top"><span class="po">${esc(r.principal || x?.vendor_nama || "–")}</span>${terminBadge(r)}</div>
-        <div class="cust">${esc(r.no_po)}</div>
-        <div class="cust">${x ? `${esc(x.vendor_nama !== r.principal ? `${x.vendor_nama} · ` : "")}Inv ${esc(x.no_invoice || "–")}${x.nominal != null ? ` · ${esc(x.mata_uang || "IDR")} ${fmtRp(x.nominal)}` : ""} · ${x.rencana ? `bayar ${fmtDate(toIso(x.rencana))}` : x.cbd ? "PI belum diterima" : "dok. belum lengkap"} · ${esc(STATUS[x.status].label)}`
-          : `Status ${esc(r.status)} · belum ada PI / tagihan`}</div>
-      </button>`;
-    let html = "";
-    for (const g of groups) {
-      if (!g.items.length) continue;
-      const items = [...g.items].sort((a, b) => ((a.x?.rencana || a.x?.jatuh || 0) - (b.x?.rencana || b.x?.jatuh || 0)));
-      html += `<div class="rem-group">${esc(g.title)} (${items.length})</div>` + items.slice(0, 25).map((it) => item(it, g.color)).join("");
-    }
-    $("#payList").innerHTML = html || `<div class="rem-empty">Tidak ada tagihan yang perlu dibayar dalam 2 minggu ini 👍</div>`;
-  }
 
   function docIcons(x) {
     const d = (on, t, label) => `<span class="doc ${on ? "on" : ""}" title="${label}: ${on ? "diterima" : "belum"}">${t}</span>`;
@@ -945,14 +911,6 @@
       if (k !== "open") st.flags.add(k);
       render();
     });
-    $("#payTiles").addEventListener("click", (e) => {
-      const g = e.target.closest("[data-pgroup]")?.dataset.pgroup; if (!g) return;
-      resetFilters();
-      st.flags.add({ telat: "telat", tertahan: "tertahan", ini: "mingguini", depan: "ajukan" }[g]);
-      if (g === "depan") { st.flags.clear(); st.sort = { key: "bayar", dir: "asc" }; st.bayar = ""; }
-      render();
-    });
-    $("#payList").addEventListener("click", (e) => { const i = e.target.closest("[data-rid]"); if (i) openDrawer(i.dataset.rid); });
     $$("#payTable thead th[data-psort]").forEach((th) => th.addEventListener("click", () => {
       const key = th.dataset.psort;
       st.sort = { key, dir: st.sort.key === key && st.sort.dir === "asc" ? "desc" : "asc" };
