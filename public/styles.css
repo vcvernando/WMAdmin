@@ -818,3 +818,47 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 .konsi-cek { margin: 6px 0; padding-left: 0; list-style: none; display: grid; gap: 2px; }
 .konsi-cek li::before { content: "○ "; color: var(--orange); font-weight: 700; }
 .konsi-cek li.ok::before { content: "✓ "; color: var(--green); }
+
+/* Panel "Atur akses akun" (per modul & fitur) */
+.adm-panel { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
+.adm-panel > .card-head { padding: 12px 14px 0; }
+.ap-head { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.ap-who { display: grid; min-width: 0; }
+.ap-who .sub2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 12px 14px; display: grid; gap: 10px; align-content: start; font-size: 12px; }
+.ap-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ap-tools select { font: inherit; font-size: 11.5px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 7px; background: #fff; min-width: 0; }
+.ap-mod { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fff; display: grid; gap: 6px; }
+.ap-mod.is-off { background: #fafbfc; }
+.ap-mod.is-off .ap-mt { color: var(--muted); }
+.ap-mod > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ap-mt { font-weight: 700; font-size: 12.5px; }
+.ap-mod .adm-gp { min-width: 0; grid-template-columns: minmax(0, 1fr) 70px; }
+.ap-fitur { display: grid; gap: 2px; border-top: 1px dashed var(--line); padding-top: 6px; }
+.ap-f { display: flex; gap: 7px; align-items: center; padding: 3px 2px; border-radius: 6px; cursor: pointer; line-height: 1.3; }
+.ap-f:hover { background: var(--gray-bg); }
+.ap-f input { margin: 0; flex: none; accent-color: var(--brand); }
+.ap-f span { flex: 1; min-width: 0; }
+.ap-f em { font-style: normal; font-size: 10px; color: var(--muted); white-space: nowrap; }
+.ap-f.off { cursor: not-allowed; color: var(--muted); }
+.ap-f.off span { text-decoration: line-through; text-decoration-color: rgba(0,0,0,.25); }
+.ap-admin { background: var(--purple-bg); color: var(--purple); border-radius: 10px; padding: 10px; line-height: 1.45; }
+.ap-preview { display: grid; gap: 5px; }
+.ap-preview > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.ap-foot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--line); background: #fafbfc; }
+.adm-dirty { color: var(--brand); font-size: 11px; font-weight: 600; }
+.adm-sum { display: flex; flex-wrap: wrap; gap: 4px; }
+.sum-chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--gray-bg); color: var(--ink); white-space: nowrap; }
+.sum-chip.lv-none { background: var(--gray-bg); color: var(--gray); }
+.sum-chip.warn { background: var(--orange-bg, #fff4e5); color: var(--orange); }
+.adm-table tr[data-row] { cursor: pointer; }
+.adm-table tr.row-sel td { background: #eef3ff; }
+.adm-table tr.row-sel td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
+.adm-guide-d { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fafbfc; }
+.adm-guide-d summary { cursor: pointer; font-weight: 700; font-size: 12px; }
+.adm-guide-d[open] summary { margin-bottom: 8px; }
+.adm-guide-d .mx-p { white-space: normal; overflow-wrap: anywhere; }
+@media (min-width: 1100px) { .adm-layout { grid-template-columns: minmax(0, 1fr) 360px; } }
+@media (min-width: 1100px) and (max-width: 1500px) { .adm-layout { grid-template-columns: minmax(0, 1fr) 330px; } }
+@media (min-width: 1100px) and (min-height: 600px) { .adm-panel { max-height: calc(100vh - 90px); position: sticky; top: 74px; } }
+@media (max-width: 1099px) { .adm-table { min-width: 640px; } }

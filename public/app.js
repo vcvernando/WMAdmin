@@ -166,8 +166,39 @@
     if (p.gp_peran === "pembuat") return p.gp_lihat_hpp ? "hs" : "mrp";
     return "";
   }
+  // ---------- Hak akses per fitur (menu / tombol di dalam modul) ----------
+  // Super admin menyembunyikan fitur per akun lewat profiles.akses.sembunyi. edit = hanya berarti untuk akses Edit.
+  const FITUR = [
+    { key: "selling.kpi", mod: "selling", label: "Kartu KPI ringkasan", sel: "#kpis" },
+    { key: "selling.analitik", mod: "selling", label: "Tab Analitik (grafik & ringkasan)", sel: '.tab[data-tab="analytics"]' },
+    { key: "selling.excel", mod: "selling", label: "Unduh Excel", sel: "#btnCsv" },
+    { key: "selling.print", mod: "selling", label: "Print laporan", sel: "#btnPrint" },
+    { key: "selling.tambah", mod: "selling", label: "Tambah PO", sel: "#btnAdd", edit: true },
+    { key: "selling.cancel", mod: "selling", label: "Cancel PO", sel: '[data-act="cancel"], [data-act="uncancel"]', edit: true },
+    { key: "selling.double", mod: "selling", label: "Selesaikan COS double", sel: '[data-act="cosbaru"], [data-act="lepas"], [data-act="dblok"]', edit: true },
+    { key: "retur.excel", mod: "retur", label: "Unduh Excel", sel: '[data-tact="csv"]' },
+    { key: "retur.tambah", mod: "retur", label: "Tambah retur", sel: '[data-tact="add"]', edit: true },
+    { key: "pay.jadwal", mod: "pay", label: "Panel Jadwal Bayar", sel: "#paySide", extra: "#payLayout { grid-template-columns: minmax(0, 1fr) !important; }" },
+    { key: "pay.excel", mod: "pay", label: "Unduh Excel", sel: "#payCsv" },
+    { key: "pay.po", mod: "pay", label: "Tambah PO pembelian", sel: "#payAddPo", edit: true },
+    { key: "pay.tagihan", mod: "pay", label: "Tambah / bayar tagihan", sel: '#payAdd, [data-pact="addpay"], [data-pact="paid"]', edit: true },
+    { key: "pay.vendor", mod: "pay", label: "Master vendor", sel: "#payVendors", edit: true },
+    { key: "gp.ongkir", mod: "gp", label: "Kalkulator ongkir", sel: '[data-gact="ongkir"]' },
+    { key: "gp.excel", mod: "gp", label: "Unduh Excel daftar GP", sel: '[data-gact="xlsx"]' },
+  ];
+  const hiddenFitur = (p = me) => (p && p.role !== "admin" && Array.isArray(p.akses?.sembunyi) ? p.akses.sembunyi : []);
+  const fiturOn = (key, p = me) => !hiddenFitur(p).includes(key);
+  function applyFitur() {
+    let el = document.getElementById("fiturStyle");
+    if (!el) { el = document.createElement("style"); el.id = "fiturStyle"; document.head.appendChild(el); }
+    const off = FITUR.filter((f) => !fiturOn(f.key));
+    el.textContent = off.map((f) => `${f.sel} { display: none !important; }${f.extra ? `\n${f.extra}` : ""}`).join("\n");
+    if (!fiturOn("selling.analitik") && state.tab === "analytics") { state.tab = "list"; render(); }
+  }
+
   function renderWho() {
     if (!me) return;
+    applyFitur();
     $("#who").textContent = me.nama;
     const gp = gpKategori(me);
     $("#whoRole").textContent = [me.role === "admin" ? "Admin" : "User", gp && me.role !== "admin" ? `GP ${GP_KATEGORI[gp]}` : ""].filter(Boolean).join(" · ");
@@ -1367,7 +1398,7 @@
   // Dipakai modul lain (purchase.js, tracker.js)
   window.WM = {
     sb, me: () => me, toast, esc, msg, authError, isoToday, fmtDate, fmtDateShort, fmtDateTime, ICON, exportXlsx,
-    aksesOf, gpKategori, GP_KATEGORI, AKSES_MODUL, refreshPendingCount, renderWho,
+    aksesOf, gpKategori, GP_KATEGORI, AKSES_MODUL, refreshPendingCount, renderWho, FITUR, fiturOn, hiddenFitur,
     loadSelling: () => load(),
     // dipanggil admin.js setelah profil sendiri berubah
     setMe: (p) => { if (me && p && p.id === me.id) { Object.assign(me, p); renderWho(); document.dispatchEvent(new CustomEvent("wm:profile", { detail: me })); } },
