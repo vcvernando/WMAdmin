@@ -180,6 +180,7 @@
               <option value="aktif">Aktif (belum selesai)</option>
               <option value="all">Semua PO</option>
               <option value="selesai">Selesai</option>
+              <option value="canceled">Canceled</option>
             </select>
             <select id="fStatus" title="Status"><option value="">Semua status</option></select>
             <select id="fBy" title="Request by"><option value="">Semua request by</option></select>
@@ -206,6 +207,9 @@
             <button class="chip" data-flag="cek">Perlu cek</button>
             <button class="chip" data-flag="old">Umur &gt; 30 hari</button>
             <button class="chip chip-warn" data-flag="double">⚠ Kemungkinan double</button>
+            <button class="chip" data-flag="konsi" title="PO unit konsinyasi (stok konsi / cabang)">Konsi</button>
+            <button class="chip" data-flag="konsiCos" title="PO konsi yang COS / posting COS-nya belum diinput">Konsi: COS belum input</button>
+            <button class="chip" data-flag="cancelHint" title="PO aktif yang berisi kata cancel tapi belum dibatalkan">Cancel? (konfirmasi)</button>
             <button id="btnReset" class="chip reset">✕ Reset filter</button>
           </div>
         </section>
@@ -608,6 +612,7 @@
         <label>BAST <span class="hint">tanggal atau minggu, mis. W2 Des</span><input name="bast" /></label>
         <label>Estimasi biaya kirim (Rp)<input name="estimasi_biaya_kirim" inputmode="numeric" placeholder="mis. 350000" /></label>
         <label class="check"><input name="terkirim" type="checkbox" /> Sudah terkirim / jasa selesai <span class="hint">(reminder kirim berhenti)</span></label>
+        <label class="check span2"><input name="konsi" type="checkbox" /> PO konsinyasi <span class="hint">unit dari stok konsi / cabang: tanpa countdown kirim; COS &amp; posting COS auto posting → input manual</span></label>
         <label class="span2">Alasan belum bisa dikirim <span class="hint">wajib bila target melewati 5 hari kerja (atau isi Rencana kirim)</span><textarea name="alasan_tunda" rows="2" placeholder="mis. unit indent dari vendor, menunggu DP customer, site belum siap"></textarea></label>
         <label class="span2">Progres / Unit indent<textarea name="progres" rows="2"></textarea></label>
         <label class="span2">Notes<textarea name="notes" rows="2"></textarea></label>

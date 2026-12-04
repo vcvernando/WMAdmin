@@ -43,7 +43,7 @@ Tugas rutin: perbarui data PO PENJUALAN (Selling PO) di database Supabase dari l
   `select public.ingest_selling_po($ingest$<ARRAY_JSON>$ingest$::jsonb, 'Email langsung', '<TANGGAL EMAIL TERBARU yyyy-mm-dd hh:mm:ss>+07', '<ringkasan singkat: file log yang dibaca, jumlah email baru/dilewati>');`
   Pastikan teks `$ingest$` tidak muncul di data (jika ada, ganti tag dollar-quote).
 - Argumen ke-3 = tanggal email TERBARU yang dibaca (bukan W dikurangi 6 jam). Tetap panggil fungsi walau tidak ada PO (pakai `'[]'`), supaya W tercatat maju.
-- Fungsi ini hanya menambah PO baru dan mengisi kolom yang masih kosong. Tidak menimpa isian dashboard, tidak mengubah Ceklis Selesai/target kirim/alasan, tidak menghapus, dan tidak memasukkan lagi PO yang sudah dihapus admin.
+- Fungsi ini hanya menambah PO baru dan mengisi kolom yang masih kosong (kecuali COS / posting COS: nomor yang lebih baru mengganti nomor lama dan nomor lama dicatat di notes; nomor yang dipakai ulang PO lebih baru dilepas dari PO lama). Tidak menimpa isian dashboard, tidak mengubah Ceklis Selesai/target kirim/alasan, tidak menghapus, dan tidak memasukkan lagi PO yang sudah dihapus admin.
 - JANGAN menjalankan insert/update/delete langsung ke tabel. Jangan memanggil sync_selling_po.
 
 ## Penutup

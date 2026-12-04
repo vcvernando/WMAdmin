@@ -74,10 +74,24 @@ Outlook -> macro log CSV (laptop) -> tugas terjadwal Cowork "Update PO Penjualan
 Prompt tugas & cara membuatnya: [`docs/tugas-email-ke-supabase.md`](docs/tugas-email-ke-supabase.md).
 Waktu email terakhir yang diproses disimpan di `sync_log.email_terakhir` (pengganti tab "Log Proses").
 
-`ingest_selling_po(rows, source, email_terakhir, catatan)` hanya menambah PO baru dan mengisi kolom yang masih kosong.
+`ingest_selling_po(rows, source, email_terakhir, catatan)` hanya menambah PO baru dan mengisi kolom yang masih kosong,
+kecuali COS / posting COS: **nomor terbaru menang** (lihat "PO konsi, cancel & COS terbaru" di bawah).
 Isian dashboard, Ceklis Selesai, target kirim, dan alasan tidak pernah ditimpa; PO yang dihapus admin (`selling_po_deleted`)
 tidak diimpor ulang; data dari email tanpa No PO yang jelas ditolak (dilaporkan "perlu cek") agar tidak ganda.
 Fungsi ini tidak bisa dipanggil dari browser.
+
+## PO konsi, cancel & COS terbaru (tab 📦 Selling PO)
+- **PO konsi** (`konsi`, otomatis dari kata *konsi / konsinyasi / consign*, atau centang di form): unit sudah terjual dari stok konsi / cabang,
+  jadi **tanpa countdown kirim**. COS auto posting dan nomornya tidak dikirim lewat email, sehingga COS & posting COS diinput manual:
+  reminder *Input COS* maks. 2 hari kerja dari Request date (KPI & chip *Konsi: COS belum input*). Detail PO menampilkan checklist COS / posting / No. GP.
+- **⛔ Cancel PO** (View): wajib isi alasan → `canceled`, otomatis Ceklis Selesai, hilang dari tampilan Aktif (lihat lewat tampilan *Canceled*), dicatat di Notes.
+  PO aktif yang berisi kata "cancel" tapi belum dibatalkan ditandai **Cancel?** (chip *Cancel? (konfirmasi)*). Bisa dibuka lagi dengan *↺ Batalkan cancel*.
+- **COS terbaru menang** (nomor COS lama biasanya dipakai transaksi lain):
+  - Email membawa COS / posting COS dengan nomor lebih besar untuk PO yang sudah punya nomor lain → diganti, nomor lama dicatat di Notes
+    (`selling_po_ganti_dok`; email lama dengan nomor lebih kecil tidak menimpa; PO bertanda *Sudah dicek, bukan double* tidak diubah).
+  - Nomor COS / posting yang dipakai PO lebih baru → dilepas dari PO lama, dicatat di Notes PO lama (`selling_po_lepas_dok`).
+  - Di View PO yang double: **↻ Pakai COS terbaru** (1 PO berisi beberapa COS, `selling_po_cos_terbaru`) dan **↻ Update data lama** (COS milik PO terbaru).
+- Migrasi: `supabase/migrations/20261204010000_selling_po_konsi_cancel_cos_baru.sql`.
 
 ## Peringatan COS / PO double (tab 📦 Selling PO)
 Dashboard menandai **⚠ Double?** (KPI *Kemungkinan double*, chip filter, baris merah muda) bila:

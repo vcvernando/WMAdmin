@@ -375,7 +375,7 @@ body.sb-mini .sb-user { justify-content: center; padding-inline: 0; }
 }
 
 /* ===== Mode hanya lihat (akses "lihat" pada modul aktif) ===== */
-body.ro :is(#btnAdd, #payAddPo, #payAdd, #payVendors,
+body.ro :is([data-act="cancel"], [data-act="uncancel"], [data-act="cosbaru"], [data-act="lepas"], #btnAdd, #payAddPo, #payAdd, #payVendors,
   [data-act="edit"], [data-act="dblok"], [data-pact="edit"], [data-pact="addpay"], [data-pact="poedit"], [data-pact="payedit"], [data-pact="paid"], [data-pact="done"],
   [data-tact="add"], [data-tact="edit"], [data-tact="done"]) { display: none !important; }
 body.ro :is([data-pdone], [data-tdone]) { pointer-events: none; opacity: .45; }
@@ -614,7 +614,7 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 
 /* ===== Selling PO: tanpa panel kanan, filter reminder kirim, peringatan double ===== */
 #layout .filter-row { grid-template-columns: minmax(180px, 2fr) repeat(6, minmax(0, 1fr)) repeat(2, minmax(0, 120px)); }
-#kpis { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+#kpis { grid-template-columns: repeat(10, minmax(0, 1fr)); }
 .chip.chip-warn.on { background: var(--red-bg); border-color: var(--red); color: var(--red); }
 .lg.dbl { background: #fff; border: 2px solid var(--red); }
 .listing tr.row-dbl td { background: #fff4f2; }
@@ -809,3 +809,12 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 .modal-panel.gp-keluar-panel { width: min(460px, 100%); }
 .gp-keluar-panel p { margin: 4px 0 12px; }
 .gp-keluar-foot { flex-wrap: wrap; }
+
+/* ===== Selling PO: konsi & cancel ===== */
+.b-teal { background: #e0f5f6; color: #0b7d87; }
+.info-box { margin-top: 12px; border-radius: 10px; padding: 9px 12px; font-size: 12.5px; line-height: 1.5; border: 1px solid var(--line); }
+.info-box.teal { background: #effafb; border-color: #bfe6e9; }
+.info-box.gray { background: var(--gray-bg); }
+.konsi-cek { margin: 6px 0; padding-left: 0; list-style: none; display: grid; gap: 2px; }
+.konsi-cek li::before { content: "○ "; color: var(--orange); font-weight: 700; }
+.konsi-cek li.ok::before { content: "✓ "; color: var(--green); }

@@ -8,8 +8,9 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
   const DAY = 86400000;
   const FIELDS = ["request_date", "request_by", "no_po", "customer", "project", "details", "cos", "posting_cos", "no_gp", "target_kirim", "rencana_kirim", "bast",
-    "estimasi_biaya_kirim", "alasan_tunda", "progres", "notes", "terkirim", "selesai"];
+    "estimasi_biaya_kirim", "alasan_tunda", "progres", "notes", "terkirim", "selesai", "konsi"];
   const SLA_HARI_KERJA = 5; // target kirim otomatis = Request date + 5 hari kerja (Sen–Jum)
+  const SLA_COS_KONSI = 2;  // PO konsi: COS & posting COS (auto posting, tanpa email) diinput manual maks. 2 hari kerja
 
   // ---------- Supabase (sesi di localStorage bila "Remember me", selain itu sessionStorage) ----------
   const REMEMBER_KEY = "wm-remember";
@@ -312,14 +313,20 @@
     const cek = has(r.progres, /perlu cek/i);
     const cekNote = has(r.notes, /perlu cek/i) || /^\s*\?\s*$/.test(r.progres || "") || /^\s*\?\s*$/.test(r.notes || "");
     const indent = has(r.notes, /indent/i) || has(r.details, /indent/i) || has(r.progres, /indent/i);
-    const canceled = [r.cos, r.posting_cos, r.no_gp, r.progres, r.notes].some((v) => has(v, /cancel/i));
+    const cancelText = [r.cos, r.posting_cos, r.no_gp, r.progres, r.notes].some((v) => has(v, /cancel/i));
+    const cancelFlag = !!r.canceled;            // dibatalkan lewat tombol ⛔ Cancel PO
+    const canceled = cancelFlag || cancelText;
+    const konsi = !!r.konsi;                    // unit dari stok konsinyasi / cabang
     const complete = !noPo && !noCos && !noGp;
     const listed = !noPo || !blank(r.customer);
-    const aktif = listed && (!r.selesai || !complete);
-    const ditolak = r.selesai && !complete;
+    const aktif = listed && !cancelFlag && (!r.selesai || !complete);
+    const ditolak = !cancelFlag && r.selesai && !complete;
+    // Ada kata "cancel" tapi belum dibatalkan resmi -> minta konfirmasi
+    const cancelHint = aktif && cancelText && !cancelFlag;
 
     let status;
-    if (ditolak) status = "Dicentang belum lengkap";
+    if (cancelFlag) status = "Canceled";
+    else if (ditolak) status = "Dicentang belum lengkap";
     else if (!aktif && canceled) status = "Canceled";
     else if (!aktif) status = "Selesai";
     else if (noCos) status = "Belum ada COS";
@@ -336,11 +343,23 @@
     const targetAuto = !r.target_kirim && !!autoTarget;
     const tunda = !blank(r.alasan_tunda);
     let kirim = "", sisa = null;
-    if (listed && !r.selesai && !canceled && !r.terkirim) {
+    // PO konsi: unit sudah ada di cabang, tidak ada pengiriman -> tanpa countdown kirim
+    if (listed && !r.selesai && !canceled && !r.terkirim && !konsi) {
       if (!target) kirim = "none";
       else {
         sisa = Math.round((new Date(target + "T00:00:00") - today) / DAY);
         kirim = sisa < 0 ? "late" : sisa === 0 ? "today" : sisa <= 3 ? "soon" : "later";
+      }
+    }
+
+    // PO konsi: reminder input COS & posting COS manual
+    let konsiCos = "", konsiSisa = null, konsiTarget = null;
+    if (konsi && aktif && (noCos || noPosting)) {
+      konsiTarget = r.request_date ? addWorkdays(r.request_date, SLA_COS_KONSI) : null;
+      if (!konsiTarget) konsiCos = "none";
+      else {
+        konsiSisa = Math.round((new Date(konsiTarget + "T00:00:00") - today) / DAY);
+        konsiCos = konsiSisa < 0 ? "late" : konsiSisa === 0 ? "today" : "soon";
       }
     }
 
@@ -352,7 +371,8 @@
       target ? fmtDate(target) : "", r.alasan_tunda]
       .filter(Boolean).join(" \u0001 ").toLowerCase();
 
-    return { ...r, status, aktif, ditolak, noPo, noCos, noPosting, noGp, cek, cekNote, indent, canceled, age, month, kirim, sisa, target, targetAuto, autoTarget, tunda, tone, hay, _d: d };
+    return { ...r, status, aktif, ditolak, noPo, noCos, noPosting, noGp, cek, cekNote, indent, canceled, cancelFlag, cancelHint, konsi, konsiCos, konsiSisa, konsiTarget,
+      age, month, kirim, sisa, target, targetAuto, autoTarget, tunda, tone, hay: hay + (konsi ? " \u0001 konsi konsinyasi" : ""), _d: d };
   }
 
   function startOfToday() { const t = new Date(); t.setHours(0, 0, 0, 0); return t; }
@@ -370,7 +390,7 @@
   }
   function markDoubles(rows) {
     const label = (r) => `${r.no_po || "(tanpa No PO)"}${r.customer ? ` – ${r.customer}` : ""}`;
-    rows.forEach((r) => { r.dbl = []; r.dblWith = new Set(); r.cosToks = docTokens(r.cos, COS_RE); r.postToks = docTokens(r.posting_cos, POST_RE); });
+    rows.forEach((r) => { r.dbl = []; r.dblWith = new Set(); r.cosToks = r.cancelFlag ? [] : docTokens(r.cos, COS_RE); r.postToks = r.cancelFlag ? [] : docTokens(r.posting_cos, POST_RE); });
     const add = (r, text, others) => { if (!r.dbl.includes(text)) r.dbl.push(text); others.forEach((o) => r.dblWith.add(o.id)); };
     const group = (keyOf) => {
       const m = new Map();
@@ -378,7 +398,7 @@
       return m;
     };
     // 1) No PO sama di lebih dari satu baris
-    for (const [, g] of group((r) => (r.noPo ? [] : [normDoc(r.no_po)]))) {
+    for (const [, g] of group((r) => (r.noPo || r.cancelFlag ? [] : [normDoc(r.no_po)]))) {
       if (g.length < 2) continue;
       const cosSet = new Set(g.flatMap((r) => r.cosToks));
       g.forEach((r) => {
@@ -424,6 +444,18 @@
     if (r.kirim === "today") return "Hari ini";
     return `H-${r.sisa}`;
   }
+  function konsiText(r) {
+    if (!r.konsiCos) return "";
+    if (r.konsiCos === "none") return "Input COS (tanpa Request date)";
+    if (r.konsiCos === "late") return `Input COS terlambat ${-r.konsiSisa} hr`;
+    if (r.konsiCos === "today") return "Input COS hari ini";
+    return `Input COS H-${r.konsiSisa}`;
+  }
+  function konsiBadge(r) {
+    if (!r.konsiCos) return "";
+    const b = { late: "b-red", today: "b-orange", soon: "b-yellow", none: "b-gray" }[r.konsiCos];
+    return `<span class="badge ${b}" title="PO konsi: COS & posting COS auto posting (tanpa email), input manual maks. ${SLA_COS_KONSI} hari kerja">${konsiText(r)}</span>`;
+  }
   function kirimBadge(r) {
     if (!r.kirim) return "";
     if (r.kirim === "later") return `<span class="badge b-blue">H-${r.sisa}</span>`;
@@ -438,6 +470,7 @@
       if (!ignore.includes("view")) {
         if (state.view === "aktif" && !r.aktif) return false;
         if (state.view === "selesai" && r.status !== "Selesai") return false;
+        if (state.view === "canceled" && r.status !== "Canceled") return false;
       }
       if (!ignore.includes("status") && state.status && r.status !== state.status) return false;
       if (!ignore.includes("by") && state.by && (r.request_by || "(kosong)") !== state.by) return false;
@@ -454,6 +487,9 @@
         if (f === "cek" && !r.cek) return false;
         if (f === "old" && !(r.age != null && r.age > 30)) return false;
         if (f === "double" && !r.double) return false;
+        if (f === "konsi" && !r.konsi) return false;
+        if (f === "konsiCos" && !r.konsiCos) return false;
+        if (f === "cancelHint" && !r.cancelHint) return false;
       }
       for (const t of terms) if (!r.hay.includes(t)) return false;
       return true;
@@ -507,7 +543,8 @@
       { key: "cek", label: "Perlu cek", value: aktif.filter((r) => r.cek).length, accent: "#a68a00" },
       { key: "red", label: "Dicentang blm lengkap", value: all.filter((r) => r.ditolak).length, accent: "#c62828" },
       { key: "old", label: "Umur > 30 hari", value: aktif.filter((r) => r.age != null && r.age > 30).length, accent: "#8b1d1d" },
-      { key: "late", label: "Terlambat kirim", value: all.filter((r) => r.kirim === "late").length, accent: "#c62828", title: "PO belum terkirim melewati target kirim" },
+      { key: "late", label: "Terlambat kirim", value: all.filter((r) => r.kirim === "late").length, accent: "#c62828", title: "PO belum terkirim melewati target kirim (PO konsi tidak dihitung)" },
+      { key: "konsiCos", label: "Konsi: COS belum input", value: all.filter((r) => r.konsiCos).length, accent: "#0e9aa7", title: `PO konsi (auto posting, tanpa email COS) yang COS / posting COS-nya belum diinput manual. Target ${SLA_COS_KONSI} hari kerja dari Request date` },
       { key: "double", label: "⚠ Kemungkinan double", value: all.filter((r) => r.double).length, accent: "#b3261e", title: "No PO / COS / posting COS tercatat lebih dari sekali (semua PO, termasuk selesai)" },
     ];
     const activeKey = currentKpiKey();
@@ -715,6 +752,8 @@
         r.indent ? `<span class="badge b-purple">Indent</span>` : "",
         r.cek || r.cekNote ? `<span class="badge b-yellow">Perlu cek</span>` : "",
         r.double ? `<span class="badge b-red" title="${esc(r.dbl.join("\n"))}">⚠ Double?</span>` : "",
+        r.konsi ? `<span class="badge b-teal" title="Unit dari stok konsinyasi / cabang">Konsi</span>` : "",
+        r.cancelHint ? `<span class="badge b-gray" title="Ada kata cancel di data. Buka View → ⛔ Cancel PO untuk menyelesaikan">Cancel?</span>` : "",
       ].join("");
       const prog = [r.progres, r.notes].filter((v) => !blank(v)).join(" · ");
       const docOrange = r.aktif && (r.noCos || r.noGp || r.noPosting);
@@ -728,7 +767,7 @@
             <span class="ell" title="COS ${esc(r.cos)}${r.posting_cos ? ` · posting ${esc(r.posting_cos)}` : ""}">${r.noCos ? `<span class="missing">COS belum</span>` : esc(r.cos)}</span>
             <span class="ell sub2" title="No. GP ${esc(r.no_gp)}">${r.noGp ? `<span class="missing">GP belum</span>` : `GP ${esc(r.no_gp)}`}</span></td>
         <td class="c-prog"><div class="clip2" title="${esc(prog)}">${prog ? esc(prog) : dash}</div></td>
-        <td class="c-target" title="${r.targetAuto ? `Otomatis: Request date + ${SLA_HARI_KERJA} hari kerja` : r.tunda ? `Ditunda: ${esc(r.alasan_tunda)}` : "Target manual"}">${r.target ? fmtDateShort(r.target) : dash}${r.targetAuto ? `<span class="sub2"> auto</span>` : ""}${r.kirim ? `<div>${kirimBadge(r)}${r.tunda ? ` <span class="badge b-purple">Ditunda</span>` : ""}</div>` : ""}${r.terkirim ? `<div><span class="badge b-green">✔ Terkirim</span></div>` : ""}${!blank(r.rencana_kirim) && !r.terkirim ? `<span class="ell sub2" title="Rencana kirim: ${esc(r.rencana_kirim)}">${esc(r.rencana_kirim)}</span>` : ""}${!blank(r.bast) ? `<span class="ell sub2" title="BAST">BAST ${/^\d{4}-\d{2}-\d{2}$/.test(r.bast) ? fmtDateShort(r.bast) : esc(r.bast)}</span>` : ""}</td>
+        ${r.konsi ? `<td class="c-target" title="PO konsi: unit sudah di cabang, tanpa countdown kirim. COS & posting COS input manual maks. ${SLA_COS_KONSI} hari kerja"><span class="sub2">Konsi · tanpa kirim</span>${r.konsiCos ? `<div>${konsiBadge(r)}</div>` : r.aktif ? `<div><span class="badge b-green">COS lengkap</span></div>` : ""}</td>` : `<td class="c-target" title="${r.targetAuto ? `Otomatis: Request date + ${SLA_HARI_KERJA} hari kerja` : r.tunda ? `Ditunda: ${esc(r.alasan_tunda)}` : "Target manual"}">${r.target ? fmtDateShort(r.target) : dash}${r.targetAuto ? `<span class="sub2"> auto</span>` : ""}${r.kirim ? `<div>${kirimBadge(r)}${r.tunda ? ` <span class="badge b-purple">Ditunda</span>` : ""}</div>` : ""}${r.terkirim ? `<div><span class="badge b-green">✔ Terkirim</span></div>` : ""}${!blank(r.rencana_kirim) && !r.terkirim ? `<span class="ell sub2" title="Rencana kirim: ${esc(r.rencana_kirim)}">${esc(r.rencana_kirim)}</span>` : ""}${!blank(r.bast) ? `<span class="ell sub2" title="BAST">BAST ${/^\d{4}-\d{2}-\d{2}$/.test(r.bast) ? fmtDateShort(r.bast) : esc(r.bast)}</span>` : ""}</td>`}
         <td class="c-status"><span class="badge ${STATUS[r.status].badge}">${r.status}</span>${tags ? `<div class="tags">${tags}</div>` : ""}</td>
         <td class="num c-age ${r.age > 30 ? "age-old" : ""}">${r.age != null ? `${r.age}hr` : dash}</td>
         <td class="no-print"><div class="acts">
@@ -746,7 +785,7 @@
 
   function renderPrintMeta(rows) {
     const parts = [];
-    parts.push(`Tampilan: ${{ aktif: "PO aktif", all: "Semua PO", selesai: "PO selesai" }[state.view]}`);
+    parts.push(`Tampilan: ${{ aktif: "PO aktif", all: "Semua PO", selesai: "PO selesai", canceled: "PO canceled" }[state.view]}`);
     if (state.status) parts.push(`Status: ${state.status}`);
     if (state.by) parts.push(`Request by: ${state.by}`);
     if (state.customer) parts.push(`Customer: ${state.customer}`);
@@ -852,6 +891,8 @@
       const id = +b.dataset.id;
       if (b.dataset.act === "open") { openDrawer(id); return; }
       if (b.dataset.act === "dblok") { toggleDoubleOk(id); return; }
+      if (b.dataset.act === "cosbaru" || b.dataset.act === "lepas") { docAction(b.dataset.act, id); return; }
+      if (b.dataset.act === "cancel" || b.dataset.act === "uncancel") { setCancel(id, b.dataset.act === "cancel"); return; }
       closeDrawer();
       if (b.dataset.act === "edit") openForm(id); else deletePo(id);
     });
@@ -884,15 +925,28 @@
     $("#drawerBody").innerHTML = `
       <h2>${esc(r.no_po || "No PO belum ada")}</h2>
       <span class="badge ${STATUS[r.status].badge}">${r.status}</span>
-      ${kirimBadge(r)}
+      ${kirimBadge(r)}${konsiBadge(r)}
+      ${r.konsi ? `<span class="badge b-teal">Konsi</span>` : ""}
       ${r.indent ? `<span class="badge b-purple">Indent</span>` : ""}
       ${r.cek || r.cekNote ? `<span class="badge b-yellow">Perlu cek</span>` : ""}
       ${r.double ? `<span class="badge b-red">⚠ Kemungkinan double</span>` : ""}
+      ${r.cancelFlag ? `<div class="info-box gray"><strong>⛔ PO dibatalkan</strong>${r.canceled_at ? ` · ${fmtDateTime(r.canceled_at)}` : ""}<div>${esc(r.alasan_cancel || "–")}</div></div>` : ""}
+      ${r.cancelHint ? `<div class="info-box gray">Ada kata <strong>cancel</strong> di data PO ini. Bila memang batal, klik <strong>⛔ Cancel PO</strong> agar PO selesai &amp; hilang dari tampilan aktif.</div>` : ""}
+      ${r.konsi && r.aktif ? `<div class="info-box teal"><strong>PO konsinyasi</strong> – unit sudah terjual dari stok konsi / cabang, tidak ada pengiriman.
+        COS auto posting, nomor COS tidak dikirim lewat email → isi <strong>COS</strong> &amp; <strong>posting COS</strong> manual${r.konsiTarget ? ` (target ${fmtDate(r.konsiTarget)})` : ""}.
+        <ul class="konsi-cek">
+          <li class="${r.noCos ? "" : "ok"}">COS ${r.noCos ? "belum diinput" : esc(r.cos)}</li>
+          <li class="${r.noPosting ? "" : "ok"}">Posting COS ${r.noPosting ? "belum diinput" : esc(r.posting_cos)}</li>
+          <li class="${r.noGp ? "" : "ok"}">No. GP ${r.noGp ? "belum ada" : esc(r.no_gp)}</li>
+        </ul>
+        <span class="hint">Cek juga: SN unit sesuai stok konsi cabang &amp; perlu tidaknya replenish stok konsi.</span></div>` : ""}
       ${r.dbl.length ? `<div class="dbl-box">
         <h4>${r.cek_double_ok ? "✔ Sudah dicek: bukan double" : "⚠ Kemungkinan COS / PO double"}</h4>
         <ul>${r.dbl.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
         ${[...r.dblWith].length ? `<div>Lihat: ${[...r.dblWith].map((oid) => { const o = state.rows.find((x) => x.id === oid); return o ? `<button class="link" data-act="open" data-id="${o.id}">${esc(o.no_po || "#" + o.id)}${o.request_date ? ` (${fmtDateShort(o.request_date)})` : ""}</button>` : ""; }).join(" · ")}</div>` : ""}
         <div class="drawer-actions small">
+          ${r.cosToks.length > 1 || r.postToks.length > 1 ? `<button class="btn primary" data-act="cosbaru" data-id="${r.id}" title="Simpan nomor COS / posting terbaru, nomor lama dipindah ke notes">↻ Pakai COS terbaru (${esc((r.cosToks.length > 1 ? r.cosToks : r.postToks).slice(-1)[0])})</button>` : ""}
+          ${newestShared(r) ? `<button class="btn primary" data-act="lepas" data-id="${newestShared(r).id}" title="Nomor COS dipakai ulang: PO terbaru memakai nomor ini, nomor dilepas dari PO lama (dicatat di notes)">↻ Update data lama: COS milik PO terbaru (${esc(newestShared(r).no_po || "#" + newestShared(r).id)})</button>` : ""}
           <button class="btn light" data-act="dblok" data-id="${r.id}">${r.cek_double_ok ? "↺ Tampilkan peringatan lagi" : "✔ Sudah dicek, bukan double"}</button>
         </div>
       </div>` : ""}
@@ -905,26 +959,86 @@
         ${f("COS", r.cos)}
         ${f("Nomor posting COS", r.posting_cos)}
         ${f("No. GP", r.no_gp)}
-        ${f("Target kirim", r.target ? `${fmtDate(r.target)}${r.targetAuto ? ` (otomatis, ${SLA_HARI_KERJA} hari kerja)` : " (manual)"}${r.kirim ? ` · ${kirimText(r)}` : ""}` : "")}
-        ${f("Rencana / status kirim", r.rencana_kirim)}
-        ${f("Terkirim", r.terkirim ? "✔ Sudah terkirim / jasa selesai" : "Belum")}
+        ${r.konsi ? f("Pengiriman", "Tidak ada (unit dari stok konsi / cabang)") : f("Target kirim", r.target ? `${fmtDate(r.target)}${r.targetAuto ? ` (otomatis, ${SLA_HARI_KERJA} hari kerja)` : " (manual)"}${r.kirim ? ` · ${kirimText(r)}` : ""}` : "")}
+        ${r.konsi ? "" : f("Rencana / status kirim", r.rencana_kirim)}
+        ${r.konsi ? "" : f("Terkirim", r.terkirim ? "✔ Sudah terkirim / jasa selesai" : "Belum")}
         ${f("BAST", r.bast && /^\d{4}-\d{2}-\d{2}$/.test(r.bast) ? fmtDate(r.bast) : r.bast)}
         ${f("Estimasi biaya kirim", r.estimasi_biaya_kirim != null ? `Rp ${Number(r.estimasi_biaya_kirim).toLocaleString("id-ID")}` : "")}
-        ${f("Alasan belum bisa kirim", r.alasan_tunda)}
+        ${r.konsi ? "" : f("Alasan belum bisa kirim", r.alasan_tunda)}
         ${f("Progres / Unit indent", r.progres)}
         ${f("Notes", r.notes)}
+        ${f("Jenis PO", r.konsi ? "Konsinyasi (stok konsi / cabang)" : "Reguler")}
         ${f("Ceklis Selesai", r.selesai ? "✔ Selesai (dicentang)" : "Belum")}
         ${f("Umur PO", r.age != null ? `${r.age} hari` : "")}
         ${f("Terakhir diubah", fmtDateTime(r.updated_at))}
       </dl>
       <div class="drawer-actions">
         <button class="btn primary" data-act="edit" data-id="${r.id}">✎ Edit</button>
+        ${r.cancelFlag
+          ? `<button class="btn light" data-act="uncancel" data-id="${r.id}">↺ Batalkan cancel</button>`
+          : `<button class="btn light danger-t" data-act="cancel" data-id="${r.id}" title="PO batal: langsung selesai & hilang dari tampilan aktif">⛔ Cancel PO</button>`}
         ${me?.role === "admin" ? `<button class="btn danger" data-act="del" data-id="${r.id}">🗑 Hapus</button>` : ""}
       </div>`;
     $("#drawer").classList.add("open");
     $("#drawer").setAttribute("aria-hidden", "false");
   }
   function closeDrawer() { $("#drawer").classList.remove("open"); $("#drawer").setAttribute("aria-hidden", "true"); }
+
+  // PO terbaru (request date, lalu id) di antara PO yang memakai COS / posting COS yang sama dengan r
+  function newestShared(r) {
+    const group = [r, ...[...r.dblWith].map((i) => state.rows.find((x) => x.id === i)).filter(Boolean)]
+      .filter((x) => x.cosToks.some((t) => r.cosToks.includes(t)) || x.postToks.some((t) => r.postToks.includes(t)));
+    const pos = new Set(group.map((x) => normDoc(x.no_po) || `#${x.id}`));
+    if (pos.size < 2) return null;
+    return group.sort((a, b) => (a.request_date || "").localeCompare(b.request_date || "") || a.id - b.id).slice(-1)[0];
+  }
+
+  async function reloadIds(ids) {
+    const { data, error } = await sb.from(CFG.TABLE).select("*").in("id", ids);
+    if (error) throw error;
+    data.forEach((d) => { const i = state.rows.findIndex((x) => x.id === d.id); if (i >= 0) state.rows[i] = enrich(d); });
+    markDoubles(state.rows);
+  }
+
+  async function docAction(kind, id) {
+    const r = state.rows.find((x) => x.id === id); if (!r) return;
+    const affected = [id, ...r.dblWith];
+    if (kind === "cosbaru") {
+      if (!confirm(`PO ${r.no_po || ""} berisi lebih dari satu nomor COS / posting.\nSimpan nomor TERBARU saja? Nomor lama dipindah ke Notes (dipakai transaksi lain).`)) return;
+      const { error } = await sb.rpc("selling_po_cos_terbaru", { p_id: id });
+      if (error) return toast(`Gagal: ${authError(error)}`, "err");
+    } else {
+      if (!confirm(`Nomor COS / posting yang sama dipakai PO terbaru ${r.no_po || "#" + id}.\nLepas nomor itu dari PO lama? (PO lama dicatat di Notes dan kembali "Belum ada COS" bila tidak ada COS lain.)`)) return;
+      const { data, error } = await sb.rpc("selling_po_lepas_dok", { p_id: id });
+      if (error) return toast(`Gagal: ${authError(error)}`, "err");
+      if (!data) toast("Tidak ada PO lama yang perlu diubah.");
+    }
+    try { await reloadIds([...new Set(affected)]); } catch (e) { return toast(`Gagal memuat ulang: ${authError(e)}`, "err"); }
+    render(); openDrawer(id);
+    toast("Data diperbarui dengan nomor terbaru.");
+  }
+
+  async function setCancel(id, on) {
+    const r = state.rows.find((x) => x.id === id); if (!r) return;
+    let patch;
+    if (on) {
+      const alasan = prompt(`Cancel PO ${r.no_po || ""}?\nPO langsung dianggap selesai & hilang dari tampilan aktif.\n\nAlasan cancel:`, "");
+      if (alasan === null) return;
+      if (!alasan.trim()) return toast("Isi alasan cancel.", "err");
+      const tgl = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+      patch = { canceled: true, selesai: true, alasan_cancel: alasan.trim(), notes: [r.notes, `[${tgl}] CANCEL oleh ${me?.nama || "-"}: ${alasan.trim()}`].filter((v) => !blank(v)).join("\n") };
+    } else {
+      if (!confirm(`Aktifkan lagi PO ${r.no_po || ""}? Ceklis Selesai ikut dibuka.`)) return;
+      patch = { canceled: false, selesai: false };
+    }
+    const { data, error } = await sb.from(CFG.TABLE).update(patch).eq("id", id).select().single();
+    if (error) return toast(`Gagal: ${/canceled|column/i.test(error.message) ? "kolom cancel belum ada di database (migrasi belum diterapkan)" : authError(error)}`, "err");
+    const i = state.rows.findIndex((x) => x.id === id); if (i >= 0) state.rows[i] = enrich(data);
+    markDoubles(state.rows);
+    render();
+    if (on) { closeDrawer(); toast(`PO ${r.no_po || ""} dibatalkan dan disembunyikan dari tampilan aktif.`); }
+    else { openDrawer(id); toast("PO aktif lagi."); }
+  }
 
   async function toggleDoubleOk(id) {
     const r = state.rows.find((x) => x.id === id);
@@ -969,13 +1083,14 @@
       else { const v = el.value.trim(); rec[k] = v === "" ? null : v; }
     });
     if (!rec.no_po && !rec.customer) return msg("#poMsg", "Isi minimal No PO atau Customer.");
+    if (state.rows.length && !("konsi" in state.rows[0])) delete rec.konsi; // migrasi konsi belum diterapkan
     if (rec.estimasi_biaya_kirim != null) {
       const n = Number(String(rec.estimasi_biaya_kirim).replace(/[^\d,]/g, "").replace(",", "."));
       if (!Number.isFinite(n)) return msg("#poMsg", "Estimasi biaya kirim harus angka, mis. 350000.");
       rec.estimasi_biaya_kirim = n;
     }
     const auto = rec.request_date ? addWorkdays(rec.request_date, SLA_HARI_KERJA) : null;
-    if (rec.target_kirim && auto && rec.target_kirim > auto && !rec.alasan_tunda && !rec.rencana_kirim) {
+    if (!rec.konsi && rec.target_kirim && auto && rec.target_kirim > auto && !rec.alasan_tunda && !rec.rencana_kirim) {
       return msg("#poMsg", `Target kirim melewati ${SLA_HARI_KERJA} hari kerja (maks. ${fmtDate(auto)}). Isi "Alasan belum bisa dikirim".`);
     }
     if (rec.selesai && (!rec.no_po || !rec.cos || !rec.no_gp)) {
