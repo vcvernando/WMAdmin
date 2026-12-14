@@ -153,6 +153,7 @@
     if (p.role === "admin") return "edit";
     if (mod === "admin") return null;
     if (mod === "gp") return p.gp_peran ? "edit" : null;
+    if (mod === "reval") mod = "budget"; // menu Reval HPP ikut akses Budget Stok
     if (!AKSES_MODUL.includes(mod)) return null;
     if (!p.akses || typeof p.akses !== "object") return "edit";
     const v = p.akses[mod];

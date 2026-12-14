@@ -866,3 +866,18 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 .bud-rinci [data-sku]:hover td, .bud-rinci [data-brand]:hover td { background: var(--blue-bg); }
 .bud-brand td .bud-bt { display: block; height: 4px; margin-top: 3px; }
 #budDim { flex-wrap: wrap; } #budDim .tab { padding: 4px 9px; font-size: 12px; }
+.bud-subnav { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; }
+.bud-subnav-r { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.bud-snap { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.bud-snap select { font: inherit; color: var(--ink); padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.bud-ring { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 10px; }
+.bud-ring[hidden], .bud-pane[hidden] { display: none !important; }
+.bud-main > .bud-pane.card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bud-main > .bud-pane .scroll, .bud-main > .bud-pane .table-wrap { flex: 1; min-height: 0; overflow: auto; }
+.rv-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.rv-filter { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.rv-filter .search { flex: 1; min-width: 200px; }
+#rvBody [data-sku] { cursor: pointer; }
+@media (max-width: 1100px) { .bud-ring { grid-template-columns: minmax(0, 1fr); } .rv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.rv-filter > select { width: auto; font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.bud-snap { white-space: nowrap; }
