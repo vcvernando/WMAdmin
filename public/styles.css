@@ -906,3 +906,14 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 .bb-meter i { position: absolute; top: -2px; width: 2px; height: 10px; background: #334155; }
 tr.bb-over td { background: #fff5f5; }
 @media (max-width: 1100px) { .bb-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bb-add { margin-left: 0; } }
+
+/* 📋 Ringkasan revaluasi (dari file) */
+.rv-sum { margin-bottom: 10px; }
+.rv-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 2px 18px; padding: 4px 14px 10px; }
+.rv-blk { border-top: 1px solid var(--line, #e5e7eb); }
+.rv-blk > summary { cursor: pointer; padding: 9px 14px; font-weight: 600; font-size: 13px; }
+.rv-blk .table-wrap { max-height: 420px; overflow: auto; padding: 0 10px 10px; }
+.rv-sumt { font-size: 12px; } .rv-sumt th, .rv-sumt td { white-space: nowrap; }
+.rv-sumt tfoot th { border-top: 2px solid var(--line, #e5e7eb); }
+.rv-notes { padding: 0 14px 12px; font-size: 13px; line-height: 1.5; max-height: 460px; overflow: auto; }
+.rv-notes h4 { margin: 10px 0 4px; font-size: 13px; } .rv-notes p { margin: 0 0 6px; }
