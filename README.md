@@ -111,7 +111,7 @@ Gabungan tracker PO Principal + pembayaran vendor: satu baris = satu PO ke princ
   - Cegah dobel: No invoice yang sudah ada → form menawarkan membuka tagihan lama (isian baru dipindahkan ke sana);
     nominal sama di PO yang sama / nomor invoice mirip (akhiran -01, /002) → konfirmasi dulu.
 - Peringatan: Tertahan bayar (CBD), Terlewat / lewat jatuh tempo, Siap belum diajukan, Dokumen belum lengkap, Bayar minggu ini, Perlu cek,
-  > 7 hari tanpa update, Siap dicentang selesai (status akhir & semua tagihan lunas). Panel kanan: jadwal bayar Kamis/Jumat.
+  > 7 hari tanpa update, Siap dicentang selesai (status akhir & semua tagihan lunas). Jadwal bayar dilihat lewat KPI / chip (Bayar minggu ini, Terlewat, Siap belum diajukan); panel kanan Jadwal Bayar sudah dihapus.
 - Data dari email: `ingest_po_principal()` + `set_po_termin()` (docs/tugas-email-po-principal-retur.md, Prompt A) dan
   `ingest_payment_requests()` (docs/tugas-email-pembayaran.md).
 
