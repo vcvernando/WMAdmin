@@ -702,6 +702,7 @@
   const ICON = {
     view: `<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`,
     edit: `<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+    done: `<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>`,
     del: `<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>`,
   };
   const dash = `<span class="muted">–</span>`;
@@ -734,6 +735,7 @@
         <td class="no-print"><div class="acts">
           <button class="act view" data-act="view" title="View">${ICON.view}</button>
           <button class="act edit" data-act="edit" title="Edit">${ICON.edit}</button>
+          ${r.terkirim && !r.selesai ? `<button class="act done" data-act="done" title="Sudah terkirim – centang Selesai">${ICON.done}</button>` : ""}
           ${isAdmin ? `<button class="act del" data-act="del" title="Hapus">${ICON.del}</button>` : ""}
         </div></td>
       </tr>`;
@@ -841,6 +843,7 @@
       const id = +tr.dataset.id;
       const act = e.target.closest("[data-act]")?.dataset.act || "view";
       if (act === "edit") openForm(id);
+      else if (act === "done") markSelesai(id);
       else if (act === "del") deletePo(id);
       else openDrawer(id);
     });
@@ -1009,6 +1012,25 @@
     buildOptions();
     render();
     toast(wasEdit ? "PO berhasil diperbarui." : "PO baru berhasil ditambahkan.");
+  }
+
+  // Ceklis Selesai langsung dari tabel (tombol ✔ hanya muncul untuk PO yang sudah terkirim)
+  async function markSelesai(id) {
+    const r = state.rows.find((x) => x.id === id);
+    if (!r || r.selesai || aksesOf("selling") !== "edit") return;
+    const label = `${r.no_po || "(tanpa No PO)"} – ${r.customer || ""}`;
+    const kurang = [r.noPo && "No PO", r.noCos && "COS", r.noGp && "No. GP"].filter(Boolean);
+    const ok = kurang.length
+      ? confirm(`${label}\n${kurang.join(" / ")} belum diisi. Tetap centang Selesai? (PO akan tampil merah: Dicentang belum lengkap)`)
+      : confirm(`Centang Selesai untuk PO ${label}?`);
+    if (!ok) return;
+    const { data, error } = await sb.from(CFG.TABLE).update({ selesai: true }).eq("id", id).select().single();
+    if (error) return toast(`Gagal menyimpan: ${authError(error)}`, "err");
+    const row = enrich(data);
+    const i = state.rows.findIndex((x) => x.id === id);
+    if (i >= 0) state.rows[i] = row;
+    render();
+    toast(`PO ${r.no_po || "#" + id} dicentang Selesai.`);
   }
 
   async function deletePo(id) {

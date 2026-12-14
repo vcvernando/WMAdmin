@@ -10,7 +10,7 @@ Dashboard **Selling PO** (pengganti tab *Selling PO* & *Selling PO - Aktif* di G
 - **Reminder Pengiriman**: target kirim otomatis = *Request date + 5 hari kerja* (Senin–Jumat; libur nasional belum dihitung).
   Target boleh dimundurkan lewat Edit hanya dengan *Alasan belum bisa dikirim*. Kotak: Terlambat / Hari ini / H-1..H-3 / Ditunda (ada alasan).
   Reminder aktif sampai *Ceklis Selesai* dicentang (PO canceled tidak diingatkan)
-- Kolom Aksi: View, Edit (semua akun disetujui), Hapus (khusus admin); tombol ＋ Tambah PO
+- Kolom Aksi: View, Edit (semua akun disetujui), **✔ Selesai** (muncul untuk PO yang sudah *Terkirim* tapi belum dicentang; langsung mencentang Ceklis Selesai tanpa membuka form, dengan konfirmasi bila No PO/COS/No. GP belum lengkap), Hapus (khusus admin); tombol ＋ Tambah PO
 - **🔑 Password** (semua pengguna): ganti password sendiri; wajib isi password sekarang, password baru min. 8 karakter berisi huruf & angka
 - **⚙ Tampilan** (tab Daftar PO): pilih kolom tabel (Request date, Request by, Customer, COS/GP, Progres, Target kirim, Status, Umur; No PO wajib)
   dan bagian dashboard (KPI, Filter, panel Reminder, legenda). Pilihan disimpan per browser; Progres/Notes default tampil hanya di layar >= 1440px

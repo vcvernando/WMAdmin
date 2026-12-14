@@ -199,6 +199,7 @@ th.sorted-desc::after { content: " ▼"; font-size: 9px; }
 .act { width: 28px; height: 26px; border-radius: 7px; border: 1px solid var(--line); background: #fff; cursor: pointer; display: grid; place-items: center; padding: 0; }
 .act svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .act.view { color: var(--gray); } .act.edit { color: var(--blue); } .act.del { color: var(--red); }
+.act.done { color: var(--green); border-color: currentColor; }
 .act:hover { background: var(--gray-bg); }
 
 .summary td, .summary th { white-space: nowrap; }
@@ -376,7 +377,7 @@ body.sb-mini .sb-user { justify-content: center; padding-inline: 0; }
 
 /* ===== Mode hanya lihat (akses "lihat" pada modul aktif) ===== */
 body.ro :is(#btnAdd, #payAddPo, #payAdd, #payVendors,
-  [data-act="edit"], [data-act="dblok"], [data-pact="edit"], [data-pact="addpay"], [data-pact="poedit"], [data-pact="payedit"], [data-pact="paid"], [data-pact="done"],
+  [data-act="edit"], [data-act="done"], [data-act="dblok"], [data-pact="edit"], [data-pact="addpay"], [data-pact="poedit"], [data-pact="payedit"], [data-pact="paid"], [data-pact="done"],
   [data-tact="add"], [data-tact="edit"], [data-tact="done"]) { display: none !important; }
 body.ro :is([data-pdone], [data-tdone]) { pointer-events: none; opacity: .45; }
 
