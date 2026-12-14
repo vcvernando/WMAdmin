@@ -377,7 +377,7 @@ body.sb-mini .sb-user { justify-content: center; padding-inline: 0; }
 
 /* ===== Mode hanya lihat (akses "lihat" pada modul aktif) ===== */
 body.ro :is(#btnAdd, #payAddPo, #payAdd, #payVendors,
-  [data-act="edit"], [data-act="done"], [data-act="dblok"], [data-pact="edit"], [data-pact="addpay"], [data-pact="poedit"], [data-pact="payedit"], [data-pact="paid"], [data-pact="done"],
+  [data-act="edit"], [data-act="done"], [data-bedit], [data-bedit-id], #budActions [data-bact="up"], #budActions [data-bact="manual"], [data-act="dblok"], [data-pact="edit"], [data-pact="addpay"], [data-pact="poedit"], [data-pact="payedit"], [data-pact="paid"], [data-pact="done"],
   [data-tact="add"], [data-tact="edit"], [data-tact="done"]) { display: none !important; }
 body.ro :is([data-pdone], [data-tdone]) { pointer-events: none; opacity: .45; }
 
@@ -454,8 +454,6 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 @media (min-width: 1100px) and (min-height: 600px) {
   .adm-layout .table-wrap { flex: 1; min-height: 0; overflow: auto; }
 }
-@media (min-width: 1100px) { .adm-layout { grid-template-columns: minmax(0, 1fr) 300px; } }
-@media (min-width: 1100px) and (max-width: 1500px) { .adm-layout { grid-template-columns: minmax(0, 1fr) 260px; } .adm-matrix { font-size: 10.5px; } }
 @media (max-width: 1099px) {
   .adm-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .adm-table { min-width: 980px; }
@@ -810,3 +808,54 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 .modal-panel.gp-keluar-panel { width: min(460px, 100%); }
 .gp-keluar-panel p { margin: 4px 0 12px; }
 .gp-keluar-foot { flex-wrap: wrap; }
+
+/* ===== 💰 Budget Stok ===== */
+.bud-main { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.bud-kpis { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.bud-meter { position: relative; height: 6px; border-radius: 3px; background: var(--gray-bg); margin-top: 4px; }
+.bud-meter span { display: block; height: 100%; border-radius: 3px; }
+.bud-meter i { position: absolute; top: -2px; width: 2px; height: 10px; background: var(--ink); opacity: .5; }
+.bud-chart { position: relative; }
+.bud-chart svg { display: block; }
+.bud-grid-l { stroke: var(--line); stroke-width: 1; }
+.bud-ax { font-size: 10.5px; fill: var(--muted); }
+.bud-lim { stroke: var(--red); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.bud-lim-t { fill: var(--red); font-weight: 600; }
+.bud-amb { stroke: var(--orange); stroke-width: 1; stroke-dasharray: 3 4; }
+.bud-amb-t { fill: var(--orange); }
+.bud-line { fill: none; stroke: var(--brand); stroke-width: 2; stroke-linejoin: round; }
+.bud-area { fill: var(--brand); opacity: .08; }
+.bud-dot { fill: var(--brand); stroke: #fff; stroke-width: 2; }
+.bud-dot.lv-waspada { fill: var(--orange); } .bud-dot.lv-over { fill: var(--red); }
+.bud-dot.sel { stroke: var(--ink); }
+.bud-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; pointer-events: none; }
+.bud-chart rect[data-pi] { cursor: pointer; }
+.bud-tip { position: absolute; z-index: 5; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); padding: 8px 10px; font-size: 12px; line-height: 1.5; min-width: 180px; }
+.bud-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; }
+.bud-grid > .card { display: flex; flex-direction: column; min-height: 260px; }
+.bud-grid .scroll, .bud-grid .table-wrap { flex: 1; min-height: 0; overflow: auto; }
+.bud-table tbody tr { cursor: pointer; }
+.bud-table tr.row-sel td { background: var(--blue-bg, #eef3ff); }
+.bud-up { color: var(--orange); font-weight: 600; } .bud-down { color: var(--green); font-weight: 600; }
+.bud-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bud-bars li { display: grid; grid-template-columns: 130px minmax(0, 1fr) 130px; gap: 8px; align-items: center; font-size: 12px; }
+.bud-bl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bud-bt { height: 10px; background: var(--gray-bg); border-radius: 4px; overflow: hidden; }
+.bud-bt span { display: block; height: 100%; background: var(--brand); border-radius: 0 4px 4px 0; }
+.bud-bv { text-align: right; font-variant-numeric: tabular-nums; }
+.bud-items td { vertical-align: top; }
+.bud-side { display: flex; flex-direction: column; gap: 8px; }
+.bud-sim label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
+.bud-sim-out { margin-top: 8px; font-size: 12.5px; display: grid; gap: 4px; }
+.bud-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 12.5px; line-height: 1.45; }
+.bud-lok { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 8px; }
+@media (max-width: 1400px) { .bud-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .bud-grid { grid-template-columns: minmax(0, 1fr); } .bud-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.auth-msg.warn { color: var(--orange); background: var(--orange-bg); padding: 8px 10px; border-radius: 8px; }
+.adm-gpinfo { margin-top: 4px; font-size: 11.5px; }
+.adm-gpinfo summary { cursor: pointer; color: var(--brand); }
+.adm-gpinfo ul { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; }
+.bud-table { table-layout: fixed; width: 100%; }
+.bud-table td .badge { white-space: nowrap; }
+.bud-sim input { font: inherit; font-weight: 400; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; }
+.bud-items { table-layout: fixed; width: 100%; }

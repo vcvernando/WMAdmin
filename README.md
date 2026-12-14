@@ -26,8 +26,8 @@ Dashboard **Selling PO** (pengganti tab *Selling PO* & *Selling PO - Aktif* di G
 - **Sidebar kiri** (bisa diciutkan jadi ikon, tersimpan per browser; di HP jadi menu ☰): Operasional (Selling PO, COS Retur),
   Pembelian & Finance (PO Pembelian & Bayar, GP Calculation), Admin (👥 Kelola Akun & Akses + angka akun menunggu). Profil, Ganti password, Keluar di bawah.
   Menu hanya menampilkan modul yang boleh dibuka akun tersebut; label **lihat** = akses baca saja (tombol tambah/edit disembunyikan, badge 👁 Hanya lihat).
-- **👥 Kelola Akun & Akses** (admin): KPI akun, tab Menunggu/Aktif/Ditolak/Semua, pencarian. Per akun:
-  - Hak akses modul Selling PO / COS Retur / PO Pembelian & Bayar: **— / Lihat / Edit** (+ preset), disimpan di `profiles.akses` lewat `admin_set_akses`.
+- **👥 Kelola Akun & Akses** (admin): KPI akun, tab Menunggu/Aktif/Ditolak/Semua, pencarian. Penjelasan hak akses ada langsung di pengaturan tiap akun (tooltip tombol —/Lihat/Edit, rincian kemampuan kategori GP). Per akun:
+  - Hak akses modul Selling PO / COS Retur / PO Pembelian & Bayar / Budget Stok: **— / Lihat / Edit** (+ preset), disimpan di `profiles.akses` lewat `admin_set_akses`.
   - Kategori **GP Calculation** sesuai matriks hak akses GP: **HS · ADV** (pembuat + HPP), **MRP** (pembuat tanpa HPP), **Tim Admin**; plus kode GP.
   - Approve (menyimpan akses dulu), Tolak / Nonaktifkan, Jadikan admin / user.
 - RLS per modul memakai `akses_modul(modul, edit)` (migrasi `20261201010000_akses_modul.sql`). Akun yang sudah disetujui sebelum migrasi
@@ -139,6 +139,18 @@ dan perlu dicetak, ditandatangani, serta diserahkan ulang. **Batal** tetap terca
   Packing kayu & asuransi bisa dicentang/tidak. Dasar asuransi = DPP barang saja: baris jasa, teskom, lisensi, langganan, instalasi tidak dihitung.
 - **Cetak**: PDF A4 landscape 1 lembar (diperkecil otomatis bila perlu; hanya GP dengan barang sangat banyak yang lebih dari 1 lembar), hanya Tim Admin dengan HPP terbuka.
 - Migrasi: `supabase/migrations/20261130010000_gp_calculation.sql`. Logika baca Excel: `public/gp-parse.js`; modul: `public/gp.js`.
+
+## 💰 Budget Stok (Audit Purchasing)
+Pantau nilai stok per **minggu / bulan** terhadap **book value** (default Rp 20 M). **Sisa budget belanja = book value − nilai stok**;
+bila komitmen PO pembelian yang belum masuk gudang diisi, ditampilkan juga *sisa setelah komitmen*.
+- **⬆ Unggah stok**: Excel item ledger (No. Item, Remaining Quantity, Cost Amount Remaining; opsional Location Code) atau item list
+  (Inventory × Unit Cost). Lokasi milik entitas lain / titipan bisa dikeluarkan sebelum disimpan. Kategori/merek diambil dari file atau item list GP.
+  Disimpan sebagai satu snapshot per tanggal data (total + ringkasan per kategori/merek/lokasi + 300 item terbesar); file tidak disimpan.
+- **＋ Input manual**: nilai stok tanpa file. Komitmen & catatan bisa diubah dari tabel rekap.
+- Grafik tren vs garis book value & ambang waspada (default 90%), rekap per periode, rincian per kategori/merek/lokasi, *naik terbesar* vs snapshot sebelumnya,
+  **simulasi pembelian** (sisa budget bila PO baru diterbitkan) dan catatan audit (over budget, data basi, perkiraan budget habis).
+- Status: Aman / Waspada (≥ ambang) / Over budget. **⚙ Book value** & hapus snapshot khusus admin. Akses modul `budget` (Lihat/Edit) di 👥 Kelola Akun.
+- Migrasi: `supabase/migrations/20261214010000_budget_stok.sql`; modul: `public/budget.js`.
 
 ## COS Retur (tab ↩)
 Pengganti tab COS Retur di Google Sheet "Tracker PO Principal & COS Retur" (data awal: 33 retur).

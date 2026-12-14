@@ -147,7 +147,7 @@
   // selling / pay / retur: profiles.akses {"selling": "edit"|"lihat", ...}; admin = semua.
   // gp: peran GP (pembuat / tim_admin). admin: hanya role admin.
   // Kolom akses belum ada (migrasi akses_modul belum diterapkan) = perilaku lama: semua modul edit.
-  const AKSES_MODUL = ["selling", "pay", "retur"];
+  const AKSES_MODUL = ["selling", "pay", "retur", "budget"];
   function aksesOf(mod, p = me) {
     if (!p) return null;
     if (p.role === "admin") return "edit";

@@ -1,0 +1,560 @@
+// Modul 💰 Budget Stok (audit purchasing).
+// Nilai stok dipantau per minggu / bulan terhadap batas book value (default Rp 20 M):
+//   Sisa budget belanja = book value - nilai stok.   Sisa setelah komitmen = sisa - PO pembelian yang belum masuk gudang.
+// Data: unggah Excel item ledger (No. Item, Remaining Quantity, Cost Amount Remaining; opsional Location Code)
+//       atau item list (Inventory × Unit Cost), atau input manual. Satu snapshot per tanggal data.
+(() => {
+  "use strict";
+  const W = window.WM;
+  if (!W || !W.registerModule) return;
+  const { sb, toast, esc, authError, isoToday, fmtDate, fmtDateShort, fmtDateTime } = W;
+  const $ = (s, el = document) => el.querySelector(s);
+  const DAY = 86400000;
+  const TOP_N = 300;
+
+  const nf = new Intl.NumberFormat("id-ID");
+  const rp = (v) => (v == null ? "–" : `Rp ${nf.format(Math.round(v))}`);
+  // Rp 12,35 M / Rp 850 jt
+  const rpS = (v) => {
+    if (v == null) return "–";
+    const a = Math.abs(v), s = v < 0 ? "−" : "";
+    if (a >= 1e9) return `${s}Rp ${(a / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 2 })} M`;
+    if (a >= 1e6) return `${s}Rp ${(a / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 })} jt`;
+    return `${s}Rp ${nf.format(Math.round(a))}`;
+  };
+  const pct = (v) => `${(v ?? 0).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
+  const delta = (v) => (v == null ? "–" : `${v > 0 ? "▲ " : v < 0 ? "▼ " : ""}${rpS(Math.abs(v))}`);
+
+  const st = { loaded: false, cfg: null, rows: [], per: "minggu", sel: null, dim: "kategori", up: null };
+  const canEdit = () => W.aksesOf("budget") === "edit";
+  const isAdmin = () => W.me()?.role === "admin";
+
+  // ---------- Periode ----------
+  const toD = (iso) => new Date(iso + "T00:00:00");
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  function weekKey(isoDate) { // Senin minggu itu
+    const d = toD(isoDate); const wd = (d.getDay() + 6) % 7;
+    return iso(new Date(d - wd * DAY));
+  }
+  const BLN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const perKey = (t) => (st.per === "bulan" ? t.slice(0, 7) : weekKey(t));
+  const perLabel = (k) => {
+    if (st.per === "bulan") { const [y, m] = k.split("-"); return `${BLN[+m - 1]} ${y}`; }
+    const a = toD(k), b = new Date(a.getTime() + 6 * DAY);
+    return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()} ${BLN[b.getMonth()]} ${String(b.getFullYear()).slice(2)}`
+      : `${a.getDate()} ${BLN[a.getMonth()]}–${b.getDate()} ${BLN[b.getMonth()]}`;
+  };
+  // Snapshot terakhir per periode, urut lama -> baru, dengan perubahan vs periode sebelumnya
+  function periods() {
+    const m = new Map();
+    for (const r of [...st.rows].sort((a, b) => a.tanggal.localeCompare(b.tanggal))) m.set(perKey(r.tanggal), r);
+    const list = [...m.entries()].map(([k, r]) => ({ k, label: perLabel(k), r }));
+    list.forEach((p, i) => { p.chg = i ? p.r.nilai_stok - list[i - 1].r.nilai_stok : null; });
+    return list;
+  }
+
+  function statusOf(r) {
+    const bv = +(st.cfg?.book_value || r.book_value);
+    const used = (+r.nilai_stok / bv) * 100;
+    const usedK = ((+r.nilai_stok + (+r.komitmen || 0)) / bv) * 100;
+    const amb = +(st.cfg?.ambang_waspada || 90);
+    const lv = usedK > 100 || used > 100 ? "over" : usedK >= amb ? "waspada" : "aman";
+    return { bv, used, usedK, sisa: bv - r.nilai_stok, sisaK: bv - r.nilai_stok - (+r.komitmen || 0), lv };
+  }
+  const LV = {
+    aman: { label: "Aman", badge: "b-green", ico: "✓" },
+    waspada: { label: "Waspada", badge: "b-orange", ico: "!" },
+    over: { label: "Over budget", badge: "b-red", ico: "✕" },
+  };
+  const lvBadge = (lv) => `<span class="badge ${LV[lv].badge}">${LV[lv].ico} ${LV[lv].label}</span>`;
+
+  // ---------- DOM ----------
+  const layout = document.createElement("div");
+  layout.className = "layout bud-layout";
+  layout.id = "budLayout";
+  layout.hidden = true;
+  layout.innerHTML = `
+    <main class="main bud-main">
+      <section class="kpis bud-kpis" id="budKpis"></section>
+      <section class="card bud-chart-card">
+        <header class="card-head">
+          <h3>📈 Nilai stok vs book value</h3>
+          <div class="bud-head-r">
+            <div class="tabs" id="budPer" role="tablist">
+              <button class="tab" data-per="minggu">Mingguan</button><button class="tab" data-per="bulan">Bulanan</button>
+            </div>
+          </div>
+        </header>
+        <div id="budChart" class="bud-chart"></div>
+      </section>
+      <div class="bud-grid">
+        <section class="card flow">
+          <header class="card-head"><h3>🗓 Rekap per periode <span class="count" id="budCount"></span></h3>
+            <span class="hint">Klik baris untuk melihat rincian</span></header>
+          <div class="table-wrap scroll"><table class="listing bud-table" id="budTable"></table>
+            <p class="empty" id="budEmpty" hidden>Belum ada data stok. Klik <strong>⬆ Unggah stok</strong> atau <strong>＋ Input manual</strong>.</p></div>
+        </section>
+        <section class="card flow">
+          <header class="card-head"><h3>🔎 Rincian <span class="hint" id="budSelLbl"></span></h3>
+            <div class="tabs" id="budDim">
+              <button class="tab" data-dim="kategori">Kategori</button><button class="tab" data-dim="merek">Merek</button>
+              <button class="tab" data-dim="lokasi">Lokasi</button><button class="tab" data-dim="naik">Naik terbesar</button><button class="tab" data-dim="top">Top item</button>
+            </div></header>
+          <div class="scroll bud-rinci" id="budRinci"></div>
+        </section>
+      </div>
+    </main>
+    <aside class="card reminder no-print bud-side">
+      <header class="card-head"><h3>🧮 Simulasi pembelian</h3></header>
+      <div class="bud-sim">
+        <label>Nilai PO / rencana beli (Rp)<input id="budSimIn" inputmode="numeric" placeholder="mis. 350000000 atau 350 jt" autocomplete="off" /></label>
+        <div id="budSimOut" class="bud-sim-out"></div>
+      </div>
+      <header class="card-head"><h3>⚠ Catatan audit</h3></header>
+      <div class="scroll" id="budNotes"></div>
+    </aside>`;
+  $("#app").appendChild(layout);
+
+  const actions = document.createElement("span");
+  actions.className = "act-group";
+  actions.id = "budActions";
+  actions.hidden = true;
+  actions.innerHTML = `<button class="btn primary" data-bact="up" data-bedit>⬆ Unggah stok</button>
+    <button class="btn light" data-bact="manual" data-bedit>＋ Input manual</button>
+    <button class="btn ghost" data-bact="set" data-badmin title="Book value & ambang waspada">⚙ Book value</button>
+    <button class="btn ghost" data-bact="refresh" title="Muat ulang">⟳</button>
+    <button class="btn ghost" data-bact="xlsx" title="Unduh rekap Excel">⬇ Excel</button>`;
+  $("#actAnchor").before(actions);
+
+  const asOf = document.createElement("span");
+  asOf.id = "budAsOf";
+  asOf.hidden = true;
+  $("#asOf").parentElement.appendChild(asOf);
+
+  const modal = document.createElement("div");
+  modal.className = "modal no-print";
+  modal.hidden = true;
+  modal.innerHTML = `<div class="modal-panel wide"><header class="modal-head"><h2 id="budMTitle"></h2><button type="button" class="close" data-close aria-label="Tutup">✕</button></header>
+    <div id="budMBody"></div></div>`;
+  document.body.appendChild(modal);
+  modal.addEventListener("click", (e) => { if (e.target === modal || e.target.closest("[data-close]")) modal.hidden = true; });
+  const openModal = (title, html) => { $("#budMTitle").textContent = title; $("#budMBody").innerHTML = html; modal.hidden = false; };
+
+  // ---------- Data ----------
+  async function load() {
+    $("#budTable").innerHTML = `<tbody><tr><td class="loading">Memuat data…</td></tr></tbody>`;
+    const [c, s] = await Promise.all([
+      sb.from("budget_pengaturan").select("*").eq("id", 1).maybeSingle(),
+      sb.from("budget_snapshot").select("*").order("tanggal", { ascending: false }),
+    ]);
+    const err = c.error || s.error;
+    if (err) {
+      $("#budTable").innerHTML = `<tbody><tr><td><div class="error">${esc(/relation|does not exist|schema cache/i.test(err.message) ? "Tabel budget belum ada (migrasi 20261214010000_budget_stok.sql belum diterapkan)." : authError(err))}</div></td></tr></tbody>`;
+      return;
+    }
+    st.cfg = c.data || { book_value: 20e9, ambang_waspada: 90 };
+    st.rows = (s.data || []).map((r) => ({ ...r, nilai_stok: +r.nilai_stok, komitmen: r.komitmen == null ? null : +r.komitmen, book_value: +r.book_value }));
+    st.loaded = true;
+    if (!st.rows.find((r) => r.id === st.sel)) st.sel = st.rows[0]?.id ?? null;
+    asOf.textContent = st.rows.length ? `Data stok terakhir: ${fmtDate(st.rows[0].tanggal)}` : "Belum ada data stok";
+    render();
+  }
+
+  // ---------- Render ----------
+  function render() {
+    $$("#budPer [data-per]").forEach((b) => b.classList.toggle("on", b.dataset.per === st.per));
+    $$("#budDim [data-dim]").forEach((b) => b.classList.toggle("on", b.dataset.dim === st.dim));
+    actions.querySelectorAll("[data-bedit]").forEach((b) => (b.hidden = !canEdit()));
+    actions.querySelector("[data-badmin]").hidden = !isAdmin();
+    renderKpis(); renderChart(); renderTable(); renderRinci(); renderSim(); renderNotes();
+  }
+  function $$(s, el = document) { return [...el.querySelectorAll(s)]; }
+
+  function renderKpis() {
+    const bv = +st.cfg.book_value, last = st.rows[0];
+    const P = periods(), lastP = P[P.length - 1];
+    const s = last ? statusOf(last) : null;
+    const acc = { aman: "var(--green)", waspada: "var(--orange)", over: "var(--red)" };
+    const k = [
+      { l: "Book value (batas)", v: rpS(bv), t: rp(bv), a: "var(--brand)" },
+      { l: `Nilai stok${last ? ` · ${fmtDateShort(last.tanggal)}` : ""}`, v: last ? rpS(last.nilai_stok) : "–", t: last ? rp(last.nilai_stok) : "", a: "var(--purple)" },
+      { l: "Sisa budget belanja", v: s ? rpS(s.sisa) : "–", t: s ? rp(s.sisa) : "", a: s ? acc[s.lv] : "var(--gray)" },
+      { l: "Pemakaian budget", v: s ? pct(s.used) : "–", t: s ? `${LV[s.lv].label} · ambang waspada ${pct(+st.cfg.ambang_waspada)}` : "", a: s ? acc[s.lv] : "var(--gray)", meter: s ? Math.min(100, s.used) : 0 },
+      { l: `Perubahan ${st.per === "bulan" ? "bulan" : "minggu"} ini`, v: lastP?.chg != null ? `${lastP.chg > 0 ? "+" : lastP.chg < 0 ? "−" : ""}${rpS(Math.abs(lastP.chg)).replace("Rp ", "")}` : "–", t: lastP?.chg != null ? `${lastP.chg > 0 ? "Stok bertambah (belanja > keluar)" : "Stok berkurang"} vs periode sebelumnya` : "Perlu ≥ 2 periode", a: lastP?.chg > 0 ? "var(--orange)" : "var(--green)" },
+      { l: "Komitmen PO belum masuk", v: last?.komitmen != null ? rpS(last.komitmen) : "–", t: "PO pembelian yang sudah terbit tapi barang belum masuk gudang", a: "var(--blue)" },
+      { l: "Sisa setelah komitmen", v: s && last.komitmen != null ? rpS(s.sisaK) : "–", t: s ? rp(s.sisaK) : "", a: s ? acc[s.lv] : "var(--gray)" },
+    ];
+    $("#budKpis").innerHTML = k.map((x) => `<div class="kpi" style="--accent:${x.a}" title="${esc(x.t)}"><div class="label">${esc(x.l)}</div><div class="value">${esc(x.v)}</div>
+      ${x.meter != null ? `<div class="bud-meter" role="meter" aria-valuenow="${x.meter}" aria-valuemin="0" aria-valuemax="100"><span style="width:${x.meter}%;background:${x.a}"></span><i style="left:${Math.min(100, +st.cfg.ambang_waspada)}%"></i></div>` : ""}</div>`).join("");
+  }
+
+  // Grafik garis satu seri (nilai stok) + garis batas book value & ambang waspada; hover = tooltip
+  function renderChart() {
+    const P = periods(), box = $("#budChart");
+    if (!P.length) { box.innerHTML = `<p class="empty">Grafik muncul setelah ada data stok.</p>`; return; }
+    const wBox = box.clientWidth || 800, H = 190, padL = 62, padR = 16, padT = 12, padB = 24;
+    const bv = +st.cfg.book_value, amb = bv * (+st.cfg.ambang_waspada / 100);
+    const maxV = Math.max(bv, ...P.map((p) => p.r.nilai_stok)) * 1.08;
+    const x = (i) => padL + (P.length === 1 ? (wBox - padL - padR) / 2 : (i * (wBox - padL - padR)) / (P.length - 1));
+    const y = (v) => padT + (1 - v / maxV) * (H - padT - padB);
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * maxV);
+    const line = P.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.r.nilai_stok).toFixed(1)}`).join("");
+    const area = `${line}L${x(P.length - 1).toFixed(1)},${y(0)}L${x(0).toFixed(1)},${y(0)}Z`;
+    const step = Math.ceil(P.length / Math.max(1, Math.floor((wBox - padL) / 90)));
+    box.innerHTML = `<svg viewBox="0 0 ${wBox} ${H}" width="100%" height="${H}" role="img" aria-label="Tren nilai stok terhadap book value">
+      ${ticks.map((t) => `<line x1="${padL}" x2="${wBox - padR}" y1="${y(t)}" y2="${y(t)}" class="bud-grid-l"/><text x="${padL - 6}" y="${y(t) + 3}" class="bud-ax" text-anchor="end">${esc(rpS(t).replace("Rp ", ""))}</text>`).join("")}
+      <line x1="${padL}" x2="${wBox - padR}" y1="${y(bv)}" y2="${y(bv)}" class="bud-lim"/><text x="${wBox - padR}" y="${y(bv) - 4}" class="bud-ax bud-lim-t" text-anchor="end">Book value ${esc(rpS(bv))}</text>
+      <line x1="${padL}" x2="${wBox - padR}" y1="${y(amb)}" y2="${y(amb)}" class="bud-amb"/><text x="${wBox - padR}" y="${y(amb) + 11}" class="bud-ax bud-amb-t" text-anchor="end">Waspada ${pct(+st.cfg.ambang_waspada)}</text>
+      <path d="${area}" class="bud-area"/><path d="${line}" class="bud-line"/>
+      ${P.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.r.nilai_stok)}" r="4" class="bud-dot lv-${statusOf(p.r).lv} ${p.r.id === st.sel ? "sel" : ""}"/>`).join("")}
+      ${P.map((p, i) => (i % step === 0 || i === P.length - 1 ? `<text x="${x(i)}" y="${H - 6}" class="bud-ax" text-anchor="middle">${esc(st.per === "bulan" ? p.label : fmtDateShort(p.k).replace(/ \d\d$/, ""))}</text>` : "")).join("")}
+      ${P.map((p, i) => { const w = P.length === 1 ? 60 : (wBox - padL - padR) / (P.length - 1); return `<rect x="${x(i) - w / 2}" y="${padT}" width="${w}" height="${H - padT - padB}" fill="transparent" data-pi="${i}" data-id="${p.r.id}"/>`; }).join("")}
+      <line id="budCross" class="bud-cross" y1="${padT}" y2="${H - padB}" x1="-9" x2="-9"/>
+    </svg><div class="bud-tip" id="budTip" hidden></div>`;
+    const svg = $("svg", box), tip = $("#budTip");
+    svg.addEventListener("mousemove", (e) => {
+      const r = e.target.closest("[data-pi]"); if (!r) { tip.hidden = true; return; }
+      const p = P[+r.dataset.pi], s = statusOf(p.r);
+      $("#budCross").setAttribute("x1", x(+r.dataset.pi)); $("#budCross").setAttribute("x2", x(+r.dataset.pi));
+      tip.innerHTML = `<strong>${esc(p.label)}</strong><div>Data ${esc(fmtDate(p.r.tanggal))}</div><div>Stok <b>${esc(rpS(p.r.nilai_stok))}</b> · ${pct(s.used)}</div>
+        <div>Sisa budget <b>${esc(rpS(s.sisa))}</b></div>${p.chg != null ? `<div>Perubahan ${esc(delta(p.chg))}</div>` : ""}<div>${lvBadge(s.lv)}</div>`;
+      tip.hidden = false;
+      const bx = box.getBoundingClientRect();
+      const left = Math.min(e.clientX - bx.left + 12, bx.width - 200);
+      tip.style.left = `${left}px`; tip.style.top = `${Math.max(0, e.clientY - bx.top - 40)}px`;
+    });
+    svg.addEventListener("mouseleave", () => { tip.hidden = true; $("#budCross").setAttribute("x1", -9); $("#budCross").setAttribute("x2", -9); });
+    svg.addEventListener("click", (e) => { const r = e.target.closest("[data-id]"); if (r) { st.sel = +r.dataset.id; render(); } });
+  }
+
+  function renderTable() {
+    const P = periods().reverse();
+    $("#budCount").textContent = `(${P.length} ${st.per === "bulan" ? "bulan" : "minggu"})`;
+    $("#budEmpty").hidden = !!P.length;
+    $("#budTable").innerHTML = P.length ? `<colgroup><col /><col style="width:76px" /><col style="width:80px" /><col style="width:70px" /><col style="width:74px" />${canEdit() ? `<col class="no-print" style="width:62px" />` : ""}</colgroup>
+      <thead><tr><th>Periode</th><th class="num">Nilai stok</th><th class="num">Perubahan</th>
+      <th class="num">Sisa budget</th><th>Pakai</th>${canEdit() ? `<th class="no-print act-col"></th>` : ""}</tr></thead>
+      <tbody>${P.map((p) => { const s = statusOf(p.r); return `<tr data-id="${p.r.id}" class="${p.r.id === st.sel ? "row-sel" : ""}">
+        <td><span class="ell">${esc(p.label)}</span><span class="ell sub2">${esc(fmtDateShort(p.r.tanggal))}${p.r.sumber === "manual" ? " · manual" : ""}</span></td>
+        <td class="num" title="${esc(rp(p.r.nilai_stok))}">${esc(rpS(p.r.nilai_stok))}</td>
+        <td class="num ${p.chg > 0 ? "bud-up" : p.chg < 0 ? "bud-down" : ""}">${esc(delta(p.chg))}</td>
+        <td class="num" title="${esc(rp(s.sisa))}">${esc(rpS(s.sisa))}</td><td><span class="badge ${LV[s.lv].badge}" title="${LV[s.lv].label}">${LV[s.lv].ico} ${pct(s.used)}</span></td>
+        ${canEdit() ? `<td class="no-print"><div class="acts"><button class="act edit" data-bedit-id="${p.r.id}" title="Ubah komitmen / catatan">${W.ICON?.edit || "✎"}</button>${isAdmin() ? `<button class="act del" data-bdel="${p.r.id}" title="Hapus snapshot">${W.ICON?.del || "🗑"}</button>` : ""}</div></td>` : ""}
+      </tr>`; }).join("")}</tbody>` : "";
+  }
+
+  function renderRinci() {
+    const r = st.rows.find((x) => x.id === st.sel), box = $("#budRinci");
+    $("#budSelLbl").textContent = r ? `· data ${fmtDate(r.tanggal)}` : "";
+    if (!r) { box.innerHTML = `<p class="empty">Pilih periode.</p>`; return; }
+    const R = r.rincian || {};
+    if (r.sumber === "manual" && !R.top) { box.innerHTML = `<p class="empty">Snapshot input manual: tidak ada rincian per item.${r.catatan ? `<br>Catatan: ${esc(r.catatan)}` : ""}</p>`; return; }
+    if (st.dim === "top" || st.dim === "naik") {
+      let list = R.top || [];
+      if (st.dim === "naik") {
+        const prev = st.rows.find((x) => x.tanggal < r.tanggal && x.rincian?.top);
+        if (!prev) { box.innerHTML = `<p class="empty">Butuh snapshot sebelumnya (hasil unggah) untuk membandingkan.</p>`; return; }
+        const pm = new Map(prev.rincian.top.map((t) => [t.no, t]));
+        list = list.map((t) => ({ ...t, d: t.nilai - (pm.get(t.no)?.nilai || 0), baru: !pm.has(t.no) })).filter((t) => t.d > 0).sort((a, b) => b.d - a.d).slice(0, 50);
+        box.innerHTML = `<p class="hint">Dibanding ${esc(fmtDate(prev.tanggal))} · item dengan kenaikan nilai stok terbesar (cek apakah pembelian ini sesuai rencana).</p>` + itemTable(list, true);
+        return;
+      }
+      box.innerHTML = `<p class="hint">${nf.format(Math.min(list.length, TOP_N))} item bernilai terbesar (dari ${nf.format(r.jml_item || 0)} item ber-stok).</p>` + itemTable(list.slice(0, 100));
+      return;
+    }
+    const g = R[st.dim] || [];
+    if (!g.length) { box.innerHTML = `<p class="empty">File yang diunggah tidak punya kolom ${st.dim === "lokasi" ? "Location Code" : st.dim === "merek" ? "merek" : "kategori"}.</p>`; return; }
+    const max = Math.max(...g.map((x) => x.nilai), 1), tot = g.reduce((a, x) => a + x.nilai, 0) || 1;
+    box.innerHTML = `<ul class="bud-bars">${g.slice(0, 40).map((x) => `<li title="${esc(rp(x.nilai))} · ${nf.format(x.qty || 0)} unit · ${nf.format(x.n || 0)} item">
+      <span class="bud-bl">${esc(x.k || "(kosong)")}</span><span class="bud-bt"><span style="width:${(x.nilai / max) * 100}%"></span></span>
+      <span class="bud-bv">${esc(rpS(x.nilai))} <span class="sub2">${pct((x.nilai / tot) * 100)}</span></span></li>`).join("")}</ul>
+      ${R.lokasi_keluar?.length && st.dim === "lokasi" ? `<p class="hint">Lokasi tidak dihitung: ${esc(R.lokasi_keluar.join(", "))}</p>` : ""}`;
+  }
+  const itemTable = (list, naik) => `<table class="listing bud-items"><colgroup><col /><col style="width:22%" /><col style="width:52px" /><col style="width:76px" />${naik ? `<col style="width:72px" />` : ""}</colgroup><thead><tr><th>Item</th><th>Kategori / merek</th><th class="num">Qty</th><th class="num">Nilai</th>${naik ? `<th class="num">Naik</th>` : ""}</tr></thead><tbody>
+    ${list.map((t) => `<tr><td><span class="ell" title="${esc(t.desc)}"><strong>${esc(t.no)}</strong>${t.baru ? ` <span class="badge b-blue">baru</span>` : ""}</span><span class="ell sub2">${esc(t.desc || "")}</span></td>
+      <td><span class="ell sub2">${esc([t.kategori, t.merek].filter(Boolean).join(" · ") || "–")}</span></td><td class="num">${nf.format(t.qty || 0)}</td><td class="num">${esc(rpS(t.nilai))}</td>
+      ${naik ? `<td class="num bud-up">${esc(rpS(t.d))}</td>` : ""}</tr>`).join("") || `<tr><td colspan="5" class="empty">Tidak ada.</td></tr>`}</tbody></table>`;
+
+  function renderSim() {
+    const last = st.rows[0], out = $("#budSimOut");
+    const v = parseNominal($("#budSimIn").value);
+    if (!last) { out.innerHTML = `<p class="hint">Butuh data stok dulu.</p>`; return; }
+    const s = statusOf(last), base = s.sisaK;
+    if (v == null) { out.innerHTML = `<p class="hint">Sisa budget saat ini <strong>${esc(rpS(s.sisa))}</strong>${last.komitmen != null ? `, setelah komitmen PO <strong>${esc(rpS(s.sisaK))}</strong>` : ""}. Masukkan nilai rencana pembelian untuk cek apakah masih masuk budget.</p>`; return; }
+    const after = base - v, usedAfter = ((s.bv - after) / s.bv) * 100;
+    const lv = after < 0 ? "over" : usedAfter >= +st.cfg.ambang_waspada ? "waspada" : "aman";
+    out.innerHTML = `<div class="gp-kv"><span>Sisa saat ini${last.komitmen != null ? " (setelah komitmen)" : ""}</span><span>${esc(rpS(base))}</span></div>
+      <div class="gp-kv"><span>Rencana beli</span><span>− ${esc(rpS(v))}</span></div>
+      <div class="gp-kv total"><span>Sisa setelah beli</span><span>${esc(rpS(after))}</span></div>
+      <div class="gp-kv"><span>Pemakaian</span><span>${pct(usedAfter)}</span></div><div>${lvBadge(lv)}</div>
+      ${lv === "over" ? `<p class="auth-msg err">Melebihi book value ${esc(rpS(-after))}. Perlu persetujuan / tunda pembelian lain.</p>` : lv === "waspada" ? `<p class="auth-msg warn">Masuk zona waspada; pastikan stok lama terjual dulu.</p>` : ""}`;
+  }
+
+  function renderNotes() {
+    const n = [], last = st.rows[0];
+    if (!last) { $("#budNotes").innerHTML = `<p class="hint">Unggah item ledger mingguan (mis. tiap Senin) agar tren & sisa budget terbaca.</p>`; return; }
+    const s = statusOf(last), umur = Math.floor((toD(isoToday()) - toD(last.tanggal)) / DAY);
+    if (s.lv === "over") n.push(["b-red", `Nilai stok melebihi book value ${rpS(-s.sisa)}. Hentikan PO baru di luar pesanan customer.`]);
+    else if (s.lv === "waspada") n.push(["b-orange", `Pemakaian ${pct(s.usedK)} (≥ ambang ${pct(+st.cfg.ambang_waspada)}). Prioritaskan PO yang sudah ada pesanan customer.`]);
+    else n.push(["b-green", `Masih aman: sisa budget ${rpS(s.sisa)}.`]);
+    if (umur > 7) n.push(["b-yellow", `Data stok terakhir ${umur} hari lalu (${fmtDate(last.tanggal)}). Unggah data terbaru.`]);
+    if (last.komitmen == null) n.push(["b-gray", "Komitmen PO pembelian (barang belum masuk) belum diisi untuk snapshot terakhir; sisa budget bisa terlihat lebih besar dari sebenarnya."]);
+    const P = periods();
+    const naik = P.slice(-3).filter((p) => p.chg > 0);
+    if (P.length >= 3 && naik.length === 3) n.push(["b-orange", `Nilai stok naik 3 ${st.per === "bulan" ? "bulan" : "minggu"} berturut-turut (+${rpS(naik.reduce((a, p) => a + p.chg, 0))}).`]);
+    const avg = P.length > 1 ? P.slice(1).reduce((a, p) => a + Math.max(0, p.chg), 0) / (P.length - 1) : 0;
+    if (avg > 0 && s.sisa > 0) n.push(["b-blue", `Rata-rata kenaikan ${rpS(avg)}/${st.per === "bulan" ? "bulan" : "minggu"}: dengan laju ini budget habis ± ${Math.ceil(s.sisa / avg)} ${st.per === "bulan" ? "bulan" : "minggu"} lagi.`]);
+    $("#budNotes").innerHTML = `<ul class="bud-notes">${n.map(([b, t]) => `<li><span class="badge ${b}">●</span> ${esc(t)}</li>`).join("")}</ul>`;
+  }
+
+  // ---------- Unggah ----------
+  const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const num = (v) => window.GPParse ? window.GPParse.num(v) : (+v || 0);
+  const COL = {
+    no: (c) => ["row labels", "item no.", "item no", "no. item", "no.", "no", "nomor item"].includes(c),
+    qty: (c) => /remaining quantity|remaining qty|qty sisa|^sum of remaining quantity$|^inventory$|^stok$|^qty$|quantity on hand/.test(c),
+    nilai: (c) => /cost amount remaining|cost amount \(remaining\)|nilai sisa|inventory value|nilai stok|cost amount \(actual\)/.test(c),
+    unit: (c) => c === "unit cost",
+    lokasi: (c) => c === "location code" || c === "lokasi" || c === "location" || c === "kode lokasi",
+    kategori: (c) => c === "item category code" || c === "item category" || c === "kategori",
+    merek: (c) => c === "manufacturer code" || c === "manufacture code" || c === "merek" || c === "brand",
+    desc: (c) => c === "description" || c === "deskripsi" || c === "search description" || c === "item description",
+  };
+  function parseWb(X, wb, fileName) {
+    let best = null; const items = new Map();
+    for (const name of wb.SheetNames) {
+      const rows = X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null, blankrows: false });
+      for (let h = 0; h < Math.min(rows.length, 15); h++) {
+        const cells = (rows[h] || []).map(norm), idx = {};
+        for (const k of Object.keys(COL)) { const i = cells.findIndex((c) => c && COL[k](c)); if (i >= 0) idx[k] = i; }
+        if (idx.no == null) continue;
+        // item list (untuk kategori/merek/deskripsi)
+        if (idx.desc != null && (idx.kategori != null || idx.merek != null)) {
+          for (let r = h + 1; r < rows.length; r++) {
+            const no = String(rows[r]?.[idx.no] ?? "").trim(); if (!no) continue;
+            items.set(no, { desc: idx.desc != null ? String(rows[r][idx.desc] ?? "").trim() : "", kategori: idx.kategori != null ? String(rows[r][idx.kategori] ?? "").trim() : "", merek: idx.merek != null ? String(rows[r][idx.merek] ?? "").trim() : "" });
+          }
+        }
+        const valOk = idx.nilai != null || (idx.unit != null && idx.qty != null);
+        if (idx.qty != null && valOk && (!best || idx.nilai != null)) best = { name, rows, h, idx };
+        break;
+      }
+    }
+    if (!best) return null;
+    const { rows, h, idx } = best, lines = [];
+    for (let r = h + 1; r < rows.length; r++) {
+      const row = rows[r] || [], no = String(row[idx.no] ?? "").trim();
+      if (!no || /^(grand )?total$/i.test(no)) continue;
+      const qty = num(row[idx.qty]);
+      const nilai = idx.nilai != null ? num(row[idx.nilai]) : qty * num(row[idx.unit]);
+      if (!qty && !nilai) continue;
+      const g = (k) => (idx[k] != null ? String(row[idx[k]] ?? "").trim() : "");
+      lines.push({ no, qty, nilai, lokasi: g("lokasi"), kategori: g("kategori"), merek: g("merek"), desc: g("desc") });
+    }
+    const lok = [...new Set(lines.map((l) => l.lokasi).filter(Boolean))].sort();
+    return { sheet: best.name, lines, items, lokasi: lok, keluar: new Set(), fileName, tanggal: window.GPParse?.guessDate(best.name, fileName) || isoToday(), viaUnit: idx.nilai == null };
+  }
+  function summarize(U) {
+    const L = U.lines.filter((l) => !U.keluar.has(l.lokasi));
+    const per = new Map();
+    for (const l of L) {
+      const it = U.items.get(l.no) || {};
+      const a = per.get(l.no) || { no: l.no, qty: 0, nilai: 0, desc: l.desc || it.desc || "", kategori: l.kategori || it.kategori || "", merek: l.merek || it.merek || "" };
+      a.qty += l.qty; a.nilai += l.nilai; per.set(l.no, a);
+    }
+    const items = [...per.values()].filter((a) => a.qty > 0 || a.nilai > 0);
+    const grp = (f, src = items) => {
+      const m = new Map();
+      for (const x of src) { const k = f(x) || "(kosong)"; const g = m.get(k) || { k, nilai: 0, qty: 0, n: 0 }; g.nilai += x.nilai; g.qty += x.qty; g.n++; m.set(k, g); }
+      return [...m.values()].map((g) => ({ ...g, nilai: Math.round(g.nilai), qty: Math.round(g.qty * 100) / 100 })).sort((a, b) => b.nilai - a.nilai);
+    };
+    const r2 = (v) => Math.round(v);
+    return {
+      nilai: items.reduce((a, x) => a + x.nilai, 0), qty: items.reduce((a, x) => a + x.qty, 0), n: items.length,
+      rincian: {
+        kategori: items.some((x) => x.kategori) ? grp((x) => x.kategori) : [],
+        merek: items.some((x) => x.merek) ? grp((x) => x.merek) : [],
+        lokasi: U.lokasi.length ? grp((x) => x.lokasi, L.map((l) => ({ ...l }))) : [],
+        top: [...items].sort((a, b) => b.nilai - a.nilai).slice(0, TOP_N).map((x) => ({ ...x, nilai: r2(x.nilai), qty: Math.round(x.qty * 100) / 100 })),
+        lokasi_keluar: [...U.keluar],
+      },
+    };
+  }
+  async function enrichFromGp(U) {
+    // kategori/merek dari item list GP (bila akun boleh membaca); diam bila tidak boleh
+    const need = [...new Set(U.lines.filter((l) => !l.kategori && !U.items.has(l.no)).map((l) => l.no))];
+    for (let i = 0; i < need.length && i < 6000; i += 500) {
+      const { data, error } = await sb.from("gp_item").select("no,search_desc,deskripsi,kategori,merek").in("no", need.slice(i, i + 500));
+      if (error) return;
+      for (const d of data || []) U.items.set(d.no, { desc: d.search_desc || d.deskripsi || "", kategori: d.kategori || "", merek: d.merek || "" });
+    }
+  }
+
+  const XLSX_SRC = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+  function loadXlsx() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = XLSX_SRC; sc.onload = () => res(window.XLSX); sc.onerror = () => rej(new Error("Gagal memuat pembaca Excel.")); document.head.appendChild(sc); });
+  }
+
+  function openUp() {
+    st.up = null;
+    openModal("⬆ Unggah data stok", `<div class="form-grid three">
+      <label class="span2">File Excel item ledger / item list<input type="file" id="budFile" accept=".xlsx,.xls,.xlsm" /></label>
+      <label>Tanggal data<input type="date" id="budTgl" value="${isoToday()}" /></label>
+      <label>Komitmen PO belum masuk (Rp) <span class="hint">opsional</span><input id="budKom" inputmode="numeric" placeholder="mis. 1,2 M" /></label>
+      <label class="span2">Catatan<input id="budCat" placeholder="mis. stok per Senin, setelah opname" /></label></div>
+      <p class="hint">Kolom yang dikenali: <b>No. Item</b>, <b>Remaining Quantity</b>, <b>Cost Amount Remaining</b> (atau Inventory × Unit Cost); opsional <b>Location Code</b>, kategori, merek. File GP (item list + item ledger) juga bisa. File tidak disimpan, hanya total & ringkasan per kategori/merek/lokasi + ${TOP_N} item terbesar.</p>
+      <div id="budPrev"></div><p class="auth-msg" id="budUpMsg"></p>
+      <footer class="modal-foot"><button type="button" class="btn light" data-close>Batal</button><button type="button" class="btn primary" id="budUpSave" disabled>Simpan snapshot</button></footer>`);
+  }
+  function renderPrev() {
+    const U = st.up, box = $("#budPrev"); if (!U) { box.innerHTML = ""; return; }
+    const S = summarize(U), bv = +st.cfg.book_value;
+    box.innerHTML = `<div class="gp-up-card"><h3>Sheet "${esc(U.sheet)}"${U.viaUnit ? ` <span class="hint">nilai = qty × Unit Cost</span>` : ""}</h3>
+      <div class="gp-kv"><span>Item ber-stok</span><span>${nf.format(S.n)} item · ${nf.format(Math.round(S.qty))} unit</span></div>
+      <div class="gp-kv total"><span>Nilai stok</span><span>${esc(rp(S.nilai))}</span></div>
+      <div class="gp-kv"><span>Sisa budget (book value ${esc(rpS(bv))})</span><span>${esc(rp(bv - S.nilai))}</span></div>
+      ${U.lokasi.length ? `<p class="hint">Lokasi yang dihitung (hilangkan centang untuk lokasi milik entitas lain / titipan):</p><div class="bud-lok">${U.lokasi.map((l) => `<label class="check"><input type="checkbox" data-lok="${esc(l)}" ${U.keluar.has(l) ? "" : "checked"}/> ${esc(l)}</label>`).join("")}</div>` : ""}
+      ${st.rows.some((r) => r.tanggal === $("#budTgl").value) ? `<p class="auth-msg warn">Snapshot tanggal ini sudah ada dan akan ditimpa.</p>` : ""}</div>`;
+    $("#budUpSave").disabled = false;
+  }
+
+  function openManual(r) {
+    openModal(r ? `✎ Snapshot ${fmtDate(r.tanggal)}` : "＋ Input nilai stok manual", `<form id="budManForm" class="form-grid three" novalidate>
+      <label>Tanggal data<input type="date" name="tanggal" value="${esc(r?.tanggal || isoToday())}" ${r ? "disabled" : ""} required /></label>
+      <label>Nilai stok (Rp)<input name="nilai_stok" inputmode="numeric" value="${r ? esc(nf.format(r.nilai_stok)) : ""}" ${r?.sumber === "unggah" ? "disabled" : ""} required /></label>
+      <label>Komitmen PO belum masuk (Rp)<input name="komitmen" inputmode="numeric" value="${r?.komitmen != null ? esc(nf.format(r.komitmen)) : ""}" /></label>
+      <label class="span3">Catatan<input name="catatan" value="${esc(r?.catatan || "")}" /></label>
+      <p class="auth-msg span3" id="budManMsg"></p>
+      <footer class="modal-foot span3"><button type="button" class="btn light" data-close>Batal</button><button type="submit" class="btn primary">Simpan</button></footer></form>`);
+    $("#budManForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = e.target, m = (t) => { $("#budManMsg").textContent = t; $("#budManMsg").className = "auth-msg err span3"; };
+      const kom = f.komitmen.value.trim() ? parseNominal(f.komitmen.value) : null;
+      if (f.komitmen.value.trim() && kom == null) return m("Komitmen harus angka.");
+      let q;
+      if (r) q = sb.from("budget_snapshot").update({ komitmen: kom, catatan: f.catatan.value.trim() || null, ...(r.sumber === "manual" ? { nilai_stok: parseNominal(f.nilai_stok.value) } : {}) }).eq("id", r.id);
+      else {
+        const v = parseNominal(f.nilai_stok.value);
+        if (v == null) return m("Isi nilai stok.");
+        if (!f.tanggal.value) return m("Isi tanggal data.");
+        if (st.rows.some((x) => x.tanggal === f.tanggal.value)) return m("Snapshot tanggal ini sudah ada. Ubah dari tabel rekap.");
+        q = sb.from("budget_snapshot").insert({ tanggal: f.tanggal.value, nilai_stok: v, komitmen: kom, book_value: +st.cfg.book_value, sumber: "manual", catatan: f.catatan.value.trim() || null, created_nama: W.me()?.nama });
+      }
+      const { error } = await q;
+      if (error) return m(authError(error));
+      modal.hidden = true; toast("Snapshot tersimpan."); load();
+    });
+  }
+
+  function openSet() {
+    openModal("⚙ Book value & ambang", `<form id="budSetForm" class="form-grid three" novalidate>
+      <label class="span2">Book value / batas nilai stok (Rp)<input name="book_value" inputmode="numeric" value="${esc(nf.format(+st.cfg.book_value))}" /></label>
+      <label>Ambang waspada (%)<input name="ambang_waspada" type="number" min="1" max="100" step="1" value="${esc(+st.cfg.ambang_waspada)}" /></label>
+      <label class="span3">Catatan (dasar angka, mis. memo direksi)<input name="catatan" value="${esc(st.cfg.catatan || "")}" /></label>
+      <p class="hint span3">Terakhir diubah ${esc(fmtDateTime(st.cfg.updated_at))}. Snapshot lama tetap menyimpan book value saat itu.</p>
+      <p class="auth-msg span3" id="budSetMsg"></p>
+      <footer class="modal-foot span3"><button type="button" class="btn light" data-close>Batal</button><button type="submit" class="btn primary">Simpan</button></footer></form>`);
+    $("#budSetForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = e.target, bv = parseNominal(f.book_value.value), am = +f.ambang_waspada.value;
+      const m = (t) => { $("#budSetMsg").textContent = t; $("#budSetMsg").className = "auth-msg err span3"; };
+      if (!bv) return m("Isi book value.");
+      if (!(am >= 1 && am <= 100)) return m("Ambang 1–100%.");
+      const { error } = await sb.from("budget_pengaturan").update({ book_value: bv, ambang_waspada: am, catatan: f.catatan.value.trim() || null, updated_at: new Date().toISOString(), updated_by: W.me()?.id }).eq("id", 1);
+      if (error) return m(authError(error));
+      modal.hidden = true; toast("Book value tersimpan."); load();
+    });
+  }
+
+  async function saveUp() {
+    const U = st.up; if (!U) return;
+    const tgl = $("#budTgl").value, m = (t) => { $("#budUpMsg").textContent = t; $("#budUpMsg").className = "auth-msg err"; };
+    if (!tgl) return m("Isi tanggal data.");
+    const komTxt = $("#budKom").value.trim(), kom = komTxt ? parseNominal(komTxt) : null;
+    if (komTxt && kom == null) return m("Komitmen harus angka.");
+    const old = st.rows.find((r) => r.tanggal === tgl);
+    if (old && !confirm(`Timpa snapshot ${fmtDate(tgl)}?`)) return;
+    const S = summarize(U);
+    const rec = { tanggal: tgl, nilai_stok: Math.round(S.nilai * 100) / 100, qty_total: Math.round(S.qty * 100) / 100, jml_item: S.n, book_value: +st.cfg.book_value,
+      komitmen: kom ?? old?.komitmen ?? null, sumber: "unggah", nama_file: U.fileName, catatan: $("#budCat").value.trim() || old?.catatan || null, rincian: S.rincian, created_nama: W.me()?.nama };
+    $("#budUpSave").disabled = true;
+    const { error } = old ? await sb.from("budget_snapshot").update(rec).eq("id", old.id) : await sb.from("budget_snapshot").insert(rec);
+    if (error) { $("#budUpSave").disabled = false; return m(authError(error)); }
+    modal.hidden = true; toast(`Snapshot ${fmtDate(tgl)} tersimpan: ${rpS(S.nilai)}.`); st.sel = null; await load();
+  }
+
+  function parseNominal(t) {
+    let s = String(t ?? "").trim().toLowerCase().replace(/^(rp\.?|idr)\s*/, "");
+    let mult = 1;
+    if (/(jt|juta)\s*$/.test(s)) { mult = 1e6; s = s.replace(/\s*(jt|juta)\s*$/, ""); }
+    else if (/(m|miliar|milyar)\s*$/.test(s)) { mult = 1e9; s = s.replace(/\s*(m|miliar|milyar)\s*$/, ""); }
+    s = s.replace(/\s/g, "");
+    if (!s || /[^0-9.,]/.test(s)) return null;
+    const d = s.lastIndexOf("."), c = s.lastIndexOf(",");
+    if (d >= 0 && c >= 0) s = c > d ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+    else if (c >= 0) s = /,\d{1,2}$/.test(s) && s.indexOf(",") === c ? s.replace(",", ".") : s.replace(/,/g, "");
+    else if (d >= 0) s = /\.\d{1,2}$/.test(s) && s.indexOf(".") === d ? s : s.replace(/\./g, "");
+    const n = Number(s) * mult;
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null;
+  }
+
+  function exportX() {
+    const P = periods().reverse();
+    const r = st.rows.find((x) => x.id === st.sel);
+    const sheets = [{
+      name: `Rekap ${st.per === "bulan" ? "bulanan" : "mingguan"}`, title: `Budget stok · book value ${rp(+st.cfg.book_value)}`,
+      rows: P.map((p) => ({ ...p, ...statusOf(p.r) })),
+      cols: [["label", "Periode"], ["tgl", "Tanggal data", { type: "date" }], ["nilai", "Nilai stok"], ["chg", "Perubahan"], ["bv", "Book value"], ["sisa", "Sisa budget"],
+        ["used", "Pakai %"], ["kom", "Komitmen PO"], ["sisaK", "Sisa setelah komitmen"], ["lvl", "Status"], ["cat", "Catatan"]],
+      get: (x, k) => ({ tgl: x.r.tanggal, nilai: x.r.nilai_stok, kom: x.r.komitmen, used: Math.round(x.used * 10) / 10, lvl: LV[x.lv].label, cat: x.r.catatan, sisaK: x.r.komitmen != null ? x.sisaK : null }[k] ?? x[k]),
+    }];
+    if (r?.rincian?.top) sheets.push({ name: `Top item ${r.tanggal}`, rows: r.rincian.top, cols: [["no", "No. Item"], ["desc", "Deskripsi"], ["kategori", "Kategori"], ["merek", "Merek"], ["qty", "Qty"], ["nilai", "Nilai"]] });
+    W.exportXlsx(`budget-stok-${isoToday()}.xlsx`, sheets);
+  }
+
+  // ---------- Events ----------
+  actions.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-bact]")?.dataset.bact; if (!a) return;
+    if (a === "refresh") load(); else if (a === "up") openUp(); else if (a === "manual") openManual(null); else if (a === "set") openSet(); else if (a === "xlsx") exportX();
+  });
+  $("#budPer").addEventListener("click", (e) => { const b = e.target.closest("[data-per]"); if (b) { st.per = b.dataset.per; render(); } });
+  $("#budDim").addEventListener("click", (e) => { const b = e.target.closest("[data-dim]"); if (b) { st.dim = b.dataset.dim; renderRinci(); $$("#budDim [data-dim]").forEach((x) => x.classList.toggle("on", x === b)); } });
+  $("#budTable").addEventListener("click", async (e) => {
+    const ed = e.target.closest("[data-bedit-id]"), del = e.target.closest("[data-bdel]");
+    if (ed) return openManual(st.rows.find((r) => r.id === +ed.dataset.beditId));
+    if (del) {
+      const r = st.rows.find((x) => x.id === +del.dataset.bdel);
+      if (!r || !confirm(`Hapus snapshot ${fmtDate(r.tanggal)} (${rpS(r.nilai_stok)})?`)) return;
+      const { error } = await sb.from("budget_snapshot").delete().eq("id", r.id);
+      if (error) return toast(authError(error), "err");
+      toast("Snapshot dihapus."); return load();
+    }
+    const tr = e.target.closest("tr[data-id]"); if (tr) { st.sel = +tr.dataset.id; render(); }
+  });
+  $("#budSimIn").addEventListener("input", renderSim);
+  $("#budMBody").addEventListener("change", async (e) => {
+    if (e.target.id === "budFile") {
+      const file = e.target.files[0]; if (!file) return;
+      const msgEl = $("#budUpMsg"); msgEl.textContent = "Membaca file…"; msgEl.className = "auth-msg ok";
+      try {
+        const X = await loadXlsx();
+        const U = parseWb(X, X.read(await file.arrayBuffer(), { type: "array" }), file.name);
+        if (!U) { msgEl.textContent = "Kolom tidak dikenali. Butuh No. Item + Remaining Quantity + Cost Amount Remaining (atau Inventory + Unit Cost)."; msgEl.className = "auth-msg err"; return; }
+        await enrichFromGp(U);
+        st.up = U; $("#budTgl").value = U.tanggal || $("#budTgl").value; msgEl.textContent = ""; renderPrev();
+      } catch (err) { msgEl.textContent = `Gagal membaca file: ${err.message || err}`; msgEl.className = "auth-msg err"; }
+      return;
+    }
+    if (e.target.dataset.lok != null && st.up) { e.target.checked ? st.up.keluar.delete(e.target.dataset.lok) : st.up.keluar.add(e.target.dataset.lok); renderPrev(); }
+    if (e.target.id === "budTgl" && st.up) renderPrev();
+  });
+  $("#budMBody").addEventListener("click", (e) => { if (e.target.id === "budUpSave") saveUp(); });
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (!layout.hidden && st.loaded) renderChart(); }, 200); });
+  document.addEventListener("wm:logout", () => { st.loaded = false; st.rows = []; });
+
+  W.registerModule("budget", {
+    title: "Budget Stok (Audit Purchasing)", layout, actions, asOf,
+    show: () => { if (!st.loaded) load(); else render(); },
+  });
+})();
