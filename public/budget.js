@@ -99,6 +99,7 @@
           <header class="card-head"><h3>⚠ Catatan audit</h3></header>
           <div class="scroll" id="budNotes"></div>
         </aside>
+        <section class="card bud-mov" id="budMov"></section>
       </div>
       <section class="card flow bud-pane" data-pane="rekap">
         <header class="card-head"><h3>🗓 Rekap per periode <span class="count" id="budCount"></span></h3>
@@ -151,7 +152,7 @@
       return;
     }
     st.cfg = c.data || { book_value: 20e9, ambang_waspada: 90 };
-    st.rows = (s.data || []).map((r) => ({ ...r, nilai_stok: +r.nilai_stok, komitmen: r.komitmen == null ? null : +r.komitmen, book_value: +r.book_value }));
+    st.rows = (s.data || []).map((r) => ({ ...r, nilai_stok: +r.nilai_stok, komitmen: r.komitmen == null ? null : +r.komitmen, potensi_reval: r.potensi_reval == null ? null : +r.potensi_reval, book_value: +r.book_value }));
     st.loaded = true;
     if (!st.rows.find((r) => r.id === st.sel)) st.sel = st.rows[0]?.id ?? null;
     rvCtx = null;
@@ -166,7 +167,7 @@
     actions.querySelectorAll("[data-bedit]").forEach((b) => (b.hidden = !canEdit()));
     actions.querySelector("[data-badmin]").hidden = !isAdmin();
     renderKpis();
-    if (st.tab === "ringkasan") { renderChart(); renderSim(); renderNotes(); }
+    if (st.tab === "ringkasan") { renderChart(); renderSim(); renderNotes(); renderMov(); }
     else if (st.tab === "rekap") renderTable();
     else renderRinci();
     if (!rvLayout.hidden) renderRv();
@@ -200,6 +201,9 @@
       { l: "Komitmen PO belum masuk", v: last?.komitmen != null ? rpS(last.komitmen) : "–", t: "PO pembelian yang sudah terbit tapi barang belum masuk gudang", a: "var(--blue)" },
       { l: "Sisa setelah komitmen", v: s && last.komitmen != null ? rpS(s.sisaK) : "–", t: s ? rp(s.sisaK) : "", a: s ? acc[s.lv] : "var(--gray)" },
     ];
+    if (last?.potensi_reval != null) k.push(
+      { l: "Potensi reval (cut-off)", v: rpS(last.potensi_reval), t: `${rp(last.potensi_reval)} · nilai stok setelah reval ${rp(last.nilai_stok - last.potensi_reval)}`, a: "var(--purple)" },
+      { l: "Sisa budget setelah reval", v: rpS(bv - (last.nilai_stok - last.potensi_reval)), t: "Book value − (nilai stok − potensi reval): ruang belanja bila reval cut-off dibukukan", a: "var(--green)" });
     $("#budKpis").innerHTML = k.map((x) => `<div class="kpi" style="--accent:${x.a}" title="${esc(x.t)}"><div class="label">${esc(x.l)}</div><div class="value">${esc(x.v)}</div>
       ${x.meter != null ? `<div class="bud-meter" role="meter" aria-valuenow="${x.meter}" aria-valuemin="0" aria-valuemax="100"><span style="width:${x.meter}%;background:${x.a}"></span><i style="left:${Math.min(100, +st.cfg.ambang_waspada)}%"></i></div>` : ""}</div>`).join("");
   }
@@ -265,9 +269,9 @@
     if (st.cache.has(r.id)) return st.cache.get(r.id);
     const out = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from("budget_item").select("no,search_desc,deskripsi,kategori,merek,qty,nilai").eq("snapshot_id", r.id).order("nilai", { ascending: false }).range(from, from + 999);
+      const { data, error } = await sb.from("budget_item").select("no,search_desc,deskripsi,kategori,merek,qty,nilai,potensi").eq("snapshot_id", r.id).order("nilai", { ascending: false }).range(from, from + 999);
       if (error || !data) break;
-      out.push(...data.map((d) => ({ no: d.no, desc: d.search_desc || d.deskripsi || "", deskripsi: d.deskripsi || "", kategori: d.kategori || "", merek: d.merek || "", qty: +d.qty, nilai: +d.nilai })));
+      out.push(...data.map((d) => ({ no: d.no, desc: d.search_desc || d.deskripsi || "", deskripsi: d.deskripsi || "", kategori: d.kategori || "", merek: d.merek || "", qty: +d.qty, nilai: +d.nilai, pot: d.potensi == null ? null : +d.potensi })));
       if (data.length < 1000) break;
     }
     const v = out.length ? { full: true, list: out } : r.rincian?.top ? { full: false, list: r.rincian.top } : null;
@@ -276,6 +280,47 @@
   }
   const prevOf = (r) => st.rows.find((x) => x.tanggal < r.tanggal && x.sumber === "unggah");
   const uc = (x) => (x && x.qty > 0 ? x.nilai / x.qty : null);
+
+  // Pergerakan nilai stok antara dua data per SKU:
+  //  qty naik  → stok masuk (pembelian/barang baru) dinilai HPP baru; qty turun → stok keluar (penjualan/pemakaian) dinilai HPP lama;
+  //  sisanya = perubahan HPP pada qty yang tetap ada (reval / average). masuk − keluar + HPP = selisih nilai stok.
+  function moves(a, b) {
+    const pm = new Map(b.map((t) => [t.no, t])), seen = new Set();
+    const m = { masuk: 0, keluar: 0, hpp: 0, qIn: 0, qOut: 0, nIn: 0, nOut: 0, nHpp: 0, pot0: 0, pot1: 0, hasPot: false };
+    for (const t of a) {
+      const o = pm.get(t.no); seen.add(t.no);
+      if (t.pot != null) { m.pot1 += t.pot; m.hasPot = true; }
+      if (!o) { m.masuk += t.nilai; m.qIn += t.qty; m.nIn++; continue; }
+      const u0 = uc(o) ?? 0, u1 = uc(t) ?? u0, dq = t.qty - o.qty;
+      if (dq > 0) { m.masuk += dq * u1; m.qIn += dq; m.nIn++; m.hpp += o.qty * (u1 - u0); }
+      else { if (dq < 0) { m.keluar += -dq * u0; m.qOut += -dq; m.nOut++; } m.hpp += t.qty * (u1 - u0); }
+      if (Math.abs(u1 - u0) > Math.max(1, u0 * 0.005) && t.qty > 0 && o.qty > 0) m.nHpp++;
+    }
+    for (const o of b) { if (o.pot != null) m.pot0 += o.pot; if (!seen.has(o.no)) { m.keluar += o.nilai; m.qOut += o.qty; m.nOut++; } }
+    return m;
+  }
+  async function renderMov() {
+    const box = $("#budMov"), cur = st.rows.find((r) => r.id === st.sel) || st.rows[0], prev = cur && prevOf(cur);
+    const head = `<header class="card-head"><h3>🔄 Pergerakan stok${cur ? ` · data ${esc(fmtDate(cur.tanggal))}` : ""}</h3>${prev ? `<span class="hint">dibanding ${esc(fmtDate(prev.tanggal))}</span>` : ""}</header>`;
+    if (!cur) { box.innerHTML = ""; return; }
+    if (!prev) {
+      box.innerHTML = `${head}<p class="hint bud-mov-note">Ini data pertama. Saat data stok berikutnya diunggah, di sini terlihat otomatis: <b>stok masuk</b> (pembelian / barang baru → sisa budget berkurang), <b>stok keluar</b> (penjualan / pemakaian → nilai stok, book value terpakai &amp; potensi reval ikut turun), dan <b>perubahan HPP / reval</b>.${cur.potensi_reval != null ? ` Potensi reval saat ini ${esc(rp(cur.potensi_reval))}.` : ""}</p>`;
+      return;
+    }
+    box.innerHTML = `${head}<p class="loading">Menghitung…</p>`;
+    const [a, b] = await Promise.all([itemsOf(cur), itemsOf(prev)]);
+    if ((st.rows.find((r) => r.id === st.sel) || st.rows[0]) !== cur) return;
+    if (!a?.full || !b?.full) { box.innerHTML = `${head}<p class="hint bud-mov-note">Rincian per SKU tidak lengkap untuk salah satu data; unggah ulang agar pergerakan bisa dihitung.</p>`; return; }
+    const m = moves(a.list, b.list), net = cur.nilai_stok - prev.nilai_stok;
+    const row = (ico, l, sub, v, cls) => `<div class="bud-mov-row"><span class="bud-mov-ico">${ico}</span><div><div>${l}</div><div class="sub2">${sub}</div></div><b class="${cls}">${esc(v)}</b></div>`;
+    box.innerHTML = `${head}<div class="bud-mov-grid">
+      ${row("⬆", "Stok masuk (pembelian / barang baru)", `${nf.format(m.qIn)} unit · ${nf.format(m.nIn)} SKU — memakai budget`, `+${rpS(m.masuk)}`, "bud-up")}
+      ${row("⬇", "Stok keluar (penjualan / pemakaian)", `${nf.format(m.qOut)} unit · ${nf.format(m.nOut)} SKU — membebaskan budget`, `−${rpS(m.keluar)}`, "bud-down")}
+      ${row("🔁", "Perubahan HPP (reval / average)", `${nf.format(m.nHpp)} SKU — detail di menu Reval HPP`, delta(m.hpp), m.hpp > 0 ? "bud-up" : "bud-down")}
+      ${row("＝", "<b>Perubahan nilai stok</b>", `sisa budget ${net > 0 ? "berkurang" : "bertambah"} ${esc(rpS(Math.abs(net)))}`, delta(net), net > 0 ? "bud-up" : "bud-down")}
+      ${m.hasPot && cur.potensi_reval != null && prev.potensi_reval != null ? row("🏷", "Potensi reval (cut-off)", `${esc(rpS(prev.potensi_reval))} → ${esc(rpS(cur.potensi_reval))} · turun bila barang lama terjual`, delta(cur.potensi_reval - prev.potensi_reval), "") : ""}
+    </div>`;
+  }
 
   async function renderRinci() {
     const r = st.rows.find((x) => x.id === st.sel), box = $("#budRinci");
@@ -510,7 +555,12 @@
   const COL = {
     no: (c) => ["row labels", "item no.", "item no", "no. item", "no.", "no", "nomor item"].includes(c),
     qty: (c) => /remaining quantity|remaining qty|qty sisa|^sum of remaining quantity$|^inventory$|^stok$|^qty$|quantity on hand/.test(c),
-    nilai: (c) => /cost amount remaining|cost amount \(remaining\)|nilai sisa|inventory value|nilai stok|cost amount \(actual\)/.test(c),
+    nilai: (c) => /cost amount remaining|cost amount \(remaining\)|nilai sisa|inventory value|nilai stok|cost amount \(actual\)|^nilai buku total/.test(c),
+    // file Revaluasi Stok: kolom "efektif" = setelah dikurangi penjualan sesudah tanggal data
+    qtyEf: (c) => /^qty stok efektif/.test(c),
+    nilaiEf: (c) => /^nilai buku efektif/.test(c),
+    pot: (c) => /^potensi reval total/.test(c),
+    potEf: (c) => /^potensi reval efektif/.test(c),
     unit: (c) => c === "unit cost",
     lokasi: (c) => c === "location code" || c === "lokasi" || c === "location" || c === "kode lokasi",
     kategori: (c) => c === "item category code" || c === "item category" || c === "kategori",
@@ -534,8 +584,11 @@
             items.set(no, { sdesc: idx.sdesc != null ? String(rows[r][idx.sdesc] ?? "").trim() : "", desc: idx.desc != null ? String(rows[r][idx.desc] ?? "").trim() : "", kategori: idx.kategori != null ? String(rows[r][idx.kategori] ?? "").trim() : "", merek: idx.merek != null ? String(rows[r][idx.merek] ?? "").trim() : "" });
           }
         }
+        if (idx.qtyEf != null && idx.nilaiEf != null) { idx.qty = idx.qtyEf; idx.nilai = idx.nilaiEf; if (idx.potEf != null) idx.pot = idx.potEf; }
         const valOk = idx.nilai != null || (idx.unit != null && idx.qty != null);
-        if (idx.qty != null && valOk && (!best || idx.nilai != null)) best = { name, rows, h, idx };
+        // prioritas: sheet dengan potensi reval > sheet dengan nilai > qty × unit cost (sheet penjualan tidak menimpa sheet stok)
+        const score = idx.qty != null && valOk ? (idx.pot != null ? 3 : idx.nilai != null ? 2 : 1) : 0;
+        if (score && (!best || score > best.score)) best = { name, rows, h, idx, score };
         break;
       }
     }
@@ -548,18 +601,30 @@
       const nilai = idx.nilai != null ? num(row[idx.nilai]) : qty * num(row[idx.unit]);
       if (!qty && !nilai) continue;
       const g = (k) => (idx[k] != null ? String(row[idx[k]] ?? "").trim() : "");
-      lines.push({ no, qty, nilai, lokasi: g("lokasi"), kategori: g("kategori"), merek: g("merek"), desc: g("desc"), sdesc: g("sdesc") });
+      lines.push({ no, qty, nilai, pot: idx.pot != null ? num(row[idx.pot]) : 0, lokasi: g("lokasi"), kategori: g("kategori"), merek: g("merek"), desc: g("desc"), sdesc: g("sdesc") });
     }
     const lok = [...new Set(lines.map((l) => l.lokasi).filter(Boolean))].sort();
-    return { sheet: best.name, lines, items, lokasi: lok, keluar: new Set(), fileName, tanggal: window.GPParse?.guessDate(best.name, fileName) || isoToday(), viaUnit: idx.nilai == null };
+    // tanggal data dari isi file (mis. "Tanggal data stok" di sheet Ringkasan / Parameter file Revaluasi)
+    let tglIsi = null;
+    for (const name of wb.SheetNames) {
+      if (tglIsi) break;
+      const rr = X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null, blankrows: false }).slice(0, 12);
+      for (const row of rr) {
+        const i = (row || []).findIndex((c) => typeof c === "string" && /^tanggal data|^posisi stok/i.test(c.trim()));
+        const v = i >= 0 ? row.slice(i + 1).find((c) => c != null && c !== "") : null;
+        if (typeof v === "number" && v > 40000 && v < 60000) { tglIsi = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10); break; }
+        if (v instanceof Date) { tglIsi = v.toISOString().slice(0, 10); break; }
+      }
+    }
+    return { sheet: best.name, lines, items, lokasi: lok, keluar: new Set(), fileName, tanggal: tglIsi || window.GPParse?.guessDate(best.name, fileName) || isoToday(), viaUnit: idx.nilai == null, adaPot: idx.pot != null };
   }
   function summarize(U) {
     const L = U.lines.filter((l) => !U.keluar.has(l.lokasi));
     const per = new Map();
     for (const l of L) {
       const it = U.items.get(l.no) || {};
-      const a = per.get(l.no) || { no: l.no, qty: 0, nilai: 0, sdesc: l.sdesc || it.sdesc || "", desc: l.desc || it.desc || "", kategori: l.kategori || it.kategori || "", merek: l.merek || it.merek || "" };
-      a.qty += l.qty; a.nilai += l.nilai; per.set(l.no, a);
+      const a = per.get(l.no) || { no: l.no, qty: 0, nilai: 0, pot: 0, sdesc: l.sdesc || it.sdesc || "", desc: l.desc || it.desc || "", kategori: l.kategori || it.kategori || "", merek: l.merek || it.merek || "" };
+      a.qty += l.qty; a.nilai += l.nilai; a.pot += l.pot || 0; per.set(l.no, a);
     }
     const items = [...per.values()].filter((a) => a.qty > 0 || a.nilai > 0);
     const grp = (f, src = items) => {
@@ -569,7 +634,7 @@
     };
     const r2 = (v) => Math.round(v);
     return {
-      items, nilai: items.reduce((a, x) => a + x.nilai, 0), qty: items.reduce((a, x) => a + x.qty, 0), n: items.length,
+      items, nilai: items.reduce((a, x) => a + x.nilai, 0), pot: U.adaPot ? items.reduce((a, x) => a + x.pot, 0) : null, qty: items.reduce((a, x) => a + x.qty, 0), n: items.length,
       rincian: {
         kategori: items.some((x) => x.kategori) ? grp((x) => x.kategori) : [],
         merek: items.some((x) => x.merek) ? grp((x) => x.merek) : [],
@@ -613,6 +678,7 @@
       <div class="gp-kv"><span>Item ber-stok</span><span>${nf.format(S.n)} item · ${nf.format(Math.round(S.qty))} unit</span></div>
       <div class="gp-kv total"><span>Nilai stok</span><span>${esc(rp(S.nilai))}</span></div>
       <div class="gp-kv"><span>Sisa budget (book value ${esc(rpS(bv))})</span><span>${esc(rp(bv - S.nilai))}</span></div>
+      ${S.pot != null ? `<div class="gp-kv"><span>Potensi reval (cut-off)</span><span>${esc(rp(S.pot))}</span></div><div class="gp-kv"><span>Sisa budget setelah reval</span><span>${esc(rp(bv - S.nilai + S.pot))}</span></div>` : ""}
       ${U.lokasi.length ? `<p class="hint">Lokasi yang dihitung (hilangkan centang untuk lokasi milik entitas lain / titipan):</p><div class="bud-lok">${U.lokasi.map((l) => `<label class="check"><input type="checkbox" data-lok="${esc(l)}" ${U.keluar.has(l) ? "" : "checked"}/> ${esc(l)}</label>`).join("")}</div>` : ""}
       ${st.rows.some((r) => r.tanggal === $("#budTgl").value) ? `<p class="auth-msg warn">Snapshot tanggal ini sudah ada dan akan ditimpa.</p>` : ""}</div>`;
     $("#budUpSave").disabled = false;
@@ -675,7 +741,7 @@
     const old = st.rows.find((r) => r.tanggal === tgl);
     if (old && !confirm(`Timpa snapshot ${fmtDate(tgl)}?`)) return;
     const S = summarize(U);
-    const rec = { tanggal: tgl, nilai_stok: Math.round(S.nilai * 100) / 100, qty_total: Math.round(S.qty * 100) / 100, jml_item: S.n, book_value: +st.cfg.book_value,
+    const rec = { tanggal: tgl, nilai_stok: Math.round(S.nilai * 100) / 100, qty_total: Math.round(S.qty * 100) / 100, jml_item: S.n, book_value: +st.cfg.book_value, potensi_reval: S.pot == null ? null : Math.round(S.pot * 100) / 100,
       komitmen: kom ?? old?.komitmen ?? null, sumber: "unggah", nama_file: U.fileName, catatan: $("#budCat").value.trim() || old?.catatan || null, rincian: S.rincian, created_nama: W.me()?.nama };
     $("#budUpSave").disabled = true;
     const res = old ? await sb.from("budget_snapshot").update(rec).eq("id", old.id).select("id").single() : await sb.from("budget_snapshot").insert(rec).select("id").single();
@@ -684,7 +750,7 @@
     m("Menyimpan rincian per SKU…");
     if (old) await sb.from("budget_item").delete().eq("snapshot_id", sid);
     const rowsI = S.items.map((x) => ({ snapshot_id: sid, no: x.no, search_desc: x.sdesc || null, deskripsi: x.desc || null, kategori: x.kategori || null, merek: x.merek || null,
-      qty: Math.round(x.qty * 1e4) / 1e4, nilai: Math.round(x.nilai * 100) / 100 }));
+      qty: Math.round(x.qty * 1e4) / 1e4, nilai: Math.round(x.nilai * 100) / 100, potensi: U.adaPot ? Math.round(x.pot * 100) / 100 : null }));
     for (let i = 0; i < rowsI.length; i += 1000) {
       const { error } = await sb.from("budget_item").insert(rowsI.slice(i, i + 1000));
       if (error) { $("#budUpSave").disabled = false; return m(`Snapshot tersimpan, tapi rincian SKU gagal: ${authError(error)}. Unggah ulang.`); }
