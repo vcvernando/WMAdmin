@@ -10,7 +10,7 @@ Dashboard **Selling PO** (pengganti tab *Selling PO* & *Selling PO - Aktif* di G
 - **Reminder Pengiriman**: target kirim otomatis = *Request date + 5 hari kerja* (Senin–Jumat; libur nasional belum dihitung).
   Target boleh dimundurkan lewat Edit hanya dengan *Alasan belum bisa dikirim*. Kotak: Terlambat / Hari ini / H-1..H-3 / Ditunda (ada alasan).
   Reminder aktif sampai *Ceklis Selesai* dicentang (PO canceled tidak diingatkan)
-- Kolom Aksi: View, Edit (semua akun disetujui), Hapus (khusus admin); tombol ＋ Tambah PO
+- Kolom Aksi: View, Edit (semua akun disetujui), **✔ Selesai** (muncul untuk PO yang sudah *Terkirim* tapi belum dicentang; langsung mencentang Ceklis Selesai tanpa membuka form, dengan konfirmasi bila No PO/COS/No. GP belum lengkap), Hapus (khusus admin); tombol ＋ Tambah PO
 - **🔑 Password** (semua pengguna): ganti password sendiri; wajib isi password sekarang, password baru min. 8 karakter berisi huruf & angka
 - **⚙ Tampilan** (tab Daftar PO): pilih kolom tabel (Request date, Request by, Customer, COS/GP, Progres, Target kirim, Status, Umur; No PO wajib)
   dan bagian dashboard (KPI, Filter, panel Reminder, legenda). Pilihan disimpan per browser; Progres/Notes default tampil hanya di layar >= 1440px
@@ -26,8 +26,8 @@ Dashboard **Selling PO** (pengganti tab *Selling PO* & *Selling PO - Aktif* di G
 - **Sidebar kiri** (bisa diciutkan jadi ikon, tersimpan per browser; di HP jadi menu ☰): Operasional (Selling PO, COS Retur),
   Pembelian & Finance (PO Pembelian & Bayar, GP Calculation), Admin (👥 Kelola Akun & Akses + angka akun menunggu). Profil, Ganti password, Keluar di bawah.
   Menu hanya menampilkan modul yang boleh dibuka akun tersebut; label **lihat** = akses baca saja (tombol tambah/edit disembunyikan, badge 👁 Hanya lihat).
-- **👥 Kelola Akun & Akses** (admin): KPI akun, tab Menunggu/Aktif/Ditolak/Semua, pencarian. Per akun:
-  - Hak akses modul Selling PO / COS Retur / PO Pembelian & Bayar: **— / Lihat / Edit** (+ preset), disimpan di `profiles.akses` lewat `admin_set_akses`.
+- **👥 Kelola Akun & Akses** (admin): KPI akun, tab Menunggu/Aktif/Ditolak/Semua, pencarian. Penjelasan hak akses ada langsung di pengaturan tiap akun (tooltip tombol —/Lihat/Edit, rincian kemampuan kategori GP). Per akun:
+  - Hak akses modul Selling PO / COS Retur / PO Pembelian & Bayar / Budget Stok: **— / Lihat / Edit** (+ preset), disimpan di `profiles.akses` lewat `admin_set_akses`.
   - Kategori **GP Calculation** sesuai matriks hak akses GP: **HS · ADV** (pembuat + HPP), **MRP** (pembuat tanpa HPP), **Tim Admin**; plus kode GP.
   - Approve (menyimpan akses dulu), Tolak / Nonaktifkan, Jadikan admin / user.
 - RLS per modul memakai `akses_modul(modul, edit)` (migrasi `20261201010000_akses_modul.sql`). Akun yang sudah disetujui sebelum migrasi
@@ -139,6 +139,27 @@ dan perlu dicetak, ditandatangani, serta diserahkan ulang. **Batal** tetap terca
   Packing kayu & asuransi bisa dicentang/tidak. Dasar asuransi = DPP barang saja: baris jasa, teskom, lisensi, langganan, instalasi tidak dihitung.
 - **Cetak**: PDF A4 landscape 1 lembar (diperkecil otomatis bila perlu; hanya GP dengan barang sangat banyak yang lebih dari 1 lembar), hanya Tim Admin dengan HPP terbuka.
 - Migrasi: `supabase/migrations/20261130010000_gp_calculation.sql`. Logika baca Excel: `public/gp-parse.js`; modul: `public/gp.js`.
+
+## 💰 Budget Stok (Audit Purchasing)
+Pantau nilai stok per **minggu / bulan** terhadap **book value** (default Rp 20 M). **Sisa budget belanja = book value − nilai stok**;
+bila komitmen PO pembelian yang belum masuk gudang diisi, ditampilkan juga *sisa setelah komitmen*.
+- **⬆ Unggah stok**: Excel item ledger (No. Item, Remaining Quantity, Cost Amount Remaining; opsional Location Code) atau item list
+  (Inventory × Unit Cost). Lokasi milik entitas lain / titipan bisa dikeluarkan sebelum disimpan. Kategori/merek diambil dari file atau item list GP.
+  Disimpan sebagai satu snapshot per tanggal data (total + ringkasan per kategori/merek/lokasi + 300 item terbesar); file tidak disimpan.
+- Satu dashboard dengan submenu: **Ringkasan** (grafik, simulasi, catatan audit) · **Rekap periode** · **Kategori** · **Brand** · **Lokasi** · **SKU** · **Naik terbesar**; pilih *Data per* tanggal di kanan.
+- Menu terpisah **🔁 Reval HPP** (ikut akses Budget Stok): pilih data & pembanding, filter Reval/Average, brand, cari SKU, unduh Excel.
+- **Pergerakan stok** (Ringkasan): tiap unggahan baru dibandingkan dengan data sebelumnya per SKU → stok masuk (pembelian/barang baru, memakai budget), stok keluar (penjualan/pemakaian, membebaskan budget), perubahan HPP (reval/average), dan perubahan potensi reval.
+- Tab **🎯 Budget brand**: budget per brand (tabel `budget_brand`, diisi akun akses Edit) + kalkulator *Rencana beli*; urut nilai stok terbesar → terkecil, status Aman / Waspada (≥ ambang) / Lewat budget, peringatan bila rencana PO membuat brand atau total stok melewati budget/book value.
+- File **Revaluasi_Stok_IVP** (Google Drive) bisa langsung diunggah: sheet "Data Stok & Reval" dipakai, kolom *Qty Stok Efektif / Nilai Buku Efektif / Potensi Reval Efektif* (sudah dikurangi penjualan) diutamakan, tanggal data dibaca dari isi file. KPI menampilkan potensi reval & sisa budget setelah reval.
+- Semua SKU per snapshot disimpan di `budget_item` (migrasi `20261214020000_budget_item.sql`). Tab rincian:
+  **Brand** (Manufacturer Code: nilai, jumlah SKU, porsi, perubahan vs snapshot sebelumnya; klik = SKU brand itu),
+  **SKU** (cari No. item / Search Description + filter brand; klik SKU = riwayat qty, nilai & HPP/unit per snapshot),
+  **Reval** (SKU yang HPP/unit-nya berubah vs snapshot sebelumnya + dampaknya ke nilai stok; *Reval* = qty sama tapi HPP berubah, *Average* = HPP berubah karena barang masuk/keluar).
+- **＋ Input manual**: nilai stok tanpa file. Komitmen & catatan bisa diubah dari tabel rekap.
+- Grafik tren vs garis book value & ambang waspada (default 90%), rekap per periode, rincian per kategori/merek/lokasi, *naik terbesar* vs snapshot sebelumnya,
+  **simulasi pembelian** (sisa budget bila PO baru diterbitkan) dan catatan audit (over budget, data basi, perkiraan budget habis).
+- Status: Aman / Waspada (≥ ambang) / Over budget. **⚙ Book value** & hapus snapshot khusus admin. Akses modul `budget` (Lihat/Edit) di 👥 Kelola Akun.
+- Migrasi: `supabase/migrations/20261214010000_budget_stok.sql`; modul: `public/budget.js`.
 
 ## COS Retur (tab ↩)
 Pengganti tab COS Retur di Google Sheet "Tracker PO Principal & COS Retur" (data awal: 33 retur).

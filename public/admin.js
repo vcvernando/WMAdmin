@@ -12,8 +12,9 @@
     { key: "selling", label: "Selling PO", ico: "📦" },
     { key: "retur", label: "COS Retur", ico: "↩" },
     { key: "pay", label: "PO Pembelian & Bayar", ico: "🧾" },
+    { key: "budget", label: "Budget Stok", ico: "💰" },
   ];
-  const LEVELS = [["", "—", "Tidak ada akses"], ["lihat", "Lihat", "Hanya membaca data"], ["edit", "Edit", "Membaca, menambah & mengubah data"]];
+  const LEVELS = [["", "—", "Tidak ada akses: menu tidak tampil, data tidak bisa dibaca"], ["lihat", "Lihat", "Hanya baca: lihat, filter & unduh Excel; tombol tambah/edit disembunyikan"], ["edit", "Edit", "Baca, tambah & ubah data (hapus data tetap khusus admin)"]];
   const GP_OPS = [
     ["", "— Tidak ada akses"],
     ["hs", "Pembuat + lihat HPP (HS · ADV)"],
@@ -21,11 +22,12 @@
     ["tim_admin", "Tim Admin (semua GP)"],
   ];
   const PRESETS = {
-    semua_edit: { label: "Semua modul: Edit", akses: { selling: "edit", retur: "edit", pay: "edit" } },
-    semua_lihat: { label: "Semua modul: Lihat", akses: { selling: "lihat", retur: "lihat", pay: "lihat" } },
+    semua_edit: { label: "Semua modul: Edit", akses: { selling: "edit", retur: "edit", pay: "edit", budget: "edit" } },
+    semua_lihat: { label: "Semua modul: Lihat", akses: { selling: "lihat", retur: "lihat", pay: "lihat", budget: "lihat" } },
     sales: { label: "Sales: Selling PO lihat", akses: { selling: "lihat" } },
     admin_ops: { label: "Admin operasional: Selling & Retur edit", akses: { selling: "edit", retur: "edit" } },
-    purchasing: { label: "Purchasing: PO Pembelian edit", akses: { pay: "edit", selling: "lihat" } },
+    purchasing: { label: "Purchasing: PO Pembelian edit", akses: { pay: "edit", selling: "lihat", budget: "lihat" } },
+    audit: { label: "Audit purchasing: Budget Stok edit, lainnya lihat", akses: { budget: "edit", pay: "lihat", selling: "lihat", retur: "lihat" } },
     kosong: { label: "Kosongkan semua", akses: {} },
   };
   // Matriks hak akses GP Calculation (ditegakkan di gp.js + RLS gp_*)
@@ -42,11 +44,23 @@
     ["Unggah data stok/HPP & tarif ongkir", "n", "n", "y"],
   ];
 
+  const GP_COL = { hs: 1, mrp: 2, tim_admin: 3 };
+  // Ringkasan kemampuan kategori GP yang dipilih (pengganti panel panduan di samping)
+  function gpInfo(kat) {
+    if (!kat) return `<div class="adm-gpinfo muted">Tanpa akses GP: menu GP Calculation tidak tampil.</div>`;
+    const c = GP_COL[kat];
+    const bisa = [], tidak = [];
+    for (const r of GP_MATRIX) { const v = r[c]; if (v === "n") tidak.push(r[0]); else bisa.push(v === "y" ? r[0] : `${r[0]} (${v})`); }
+    return `<details class="adm-gpinfo"><summary>Bisa ${bisa.length} · tidak bisa ${tidak.length} — lihat rincian</summary>
+      <ul>${bisa.map((t) => `<li><span class="mx-y">✓</span> ${esc(t)}</li>`).join("")}${tidak.map((t) => `<li><span class="mx-n">✗</span> ${esc(t)}</li>`).join("")}</ul>
+      ${kat !== "tim_admin" ? `<p class="hint">Wajib kode sales; hanya melihat &amp; membuat GP dengan kode itu.</p>` : ""}</details>`;
+  }
+
   const st = { rows: [], draft: new Map(), tab: "", q: "", loaded: false, hasAkses: true, busy: new Set() };
 
   // ---------- Layout ----------
   const layout = document.createElement("div");
-  layout.className = "layout adm-layout";
+  layout.className = "layout single adm-layout";
   layout.id = "admLayout";
   layout.hidden = true;
   layout.innerHTML = `
@@ -72,25 +86,7 @@
           </div>
         </div>
       </section>
-    </main>
-    <aside class="card reminder adm-guide no-print">
-      <header class="card-head"><h3>📘 Panduan hak akses</h3></header>
-      <div class="scroll adm-guide-body">
-        <h4>Modul operasional</h4>
-        <ul class="adm-levels">
-          <li><span class="lv lv-none">—</span> menu tidak tampil, data tidak bisa dibaca</li>
-          <li><span class="lv lv-lihat">Lihat</span> baca, filter &amp; unduh Excel; tombol tambah/edit disembunyikan</li>
-          <li><span class="lv lv-edit">Edit</span> baca, tambah &amp; ubah data</li>
-          <li><span class="lv lv-admin">Admin</span> semua modul + hapus data + kelola akun</li>
-        </ul>
-        <h4>GP Calculation</h4>
-        <table class="adm-matrix">
-          <thead><tr><th>Kemampuan</th><th>HS · ADV</th><th>MRP</th><th>Tim Admin</th></tr></thead>
-          <tbody>${GP_MATRIX.map((r) => `<tr><td>${esc(r[0])}</td>${r.slice(1).map((v) => `<td>${v === "y" ? `<span class="mx-y">✓</span>` : v === "n" ? `<span class="mx-n">✗</span>` : `<span class="mx-p">${esc(v)}</span>`}</td>`).join("")}</tr>`).join("")}</tbody>
-        </table>
-        <p class="hint">Pembuat (HS · ADV / MRP) wajib punya <strong>kode sales</strong> (mis. HS) dan hanya melihat &amp; membuat GP dengan kode itu. Tim Admin dan admin melihat semua GP.</p>
-      </div>
-    </aside>`;
+    </main>`;
   $("#app").appendChild(layout);
 
   const actions = document.createElement("span");
@@ -194,7 +190,7 @@
     $("#admTable").innerHTML = list.length ? `
       <thead><tr>
         <th>Akun &amp; status</th>
-        <th>Hak akses modul <span class="hint">— / Lihat / Edit · GP: kategori &amp; kode sales</span></th>
+        <th>Hak akses modul <span class="hint">— tidak ada · <b>Lihat</b> baca &amp; unduh · <b>Edit</b> baca, tambah, ubah · arahkan kursor ke tombol untuk penjelasan</span></th>
         <th class="adm-act-col">Aksi</th>
       </tr></thead>
       <tbody>${list.map(rowHtml).join("")}</tbody>` : "";
@@ -209,7 +205,7 @@
     const busy = st.busy.has(u.id);
 
     const aksesCell = admin
-      ? `<div class="adm-all">✔ Semua modul (admin) · termasuk hapus data</div>
+      ? `<div class="adm-all">✔ Semua modul (admin) · termasuk hapus data, kelola akun &amp; ubah book value budget</div>
          <div class="adm-mod adm-mod-gp"><span class="adm-mlabel">🧮 GP Calculation</span><div class="adm-gp"><span class="badge b-purple">Tim Admin (semua GP)</span>
            <input data-kode="${u.id}" value="${esc(d.kode)}" maxlength="5" placeholder="kode sales" aria-label="Kode sales GP" /></div></div>`
       : `<div class="adm-akses ${st.hasAkses ? "" : "off"}">
@@ -220,7 +216,7 @@
             <div class="adm-gp">
               <select data-gp="${u.id}" aria-label="Akses GP Calculation" title="Pembuat hanya melihat & membuat GP dengan kode sales-nya. Tim Admin melihat semua GP.">${GP_OPS.map(([v, l]) => `<option value="${v}" ${d.gp === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
               <input data-kode="${u.id}" value="${esc(d.kode)}" maxlength="5" placeholder="kode sales" aria-label="Kode sales GP" title="Kode sales GP, mis. HS. Pembuat hanya melihat GP dengan kode ini." class="${(d.gp === "hs" || d.gp === "mrp") && !d.kode ? "need" : ""}" />
-            </div></div>
+            </div>${gpInfo(d.gp)}</div>
           <select class="adm-preset" data-preset="${u.id}" ${st.hasAkses ? "" : "disabled"} aria-label="Preset hak akses">
             <option value="">⚡ Terapkan preset…</option>
             ${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("")}
