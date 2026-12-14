@@ -25,7 +25,7 @@
   const pct = (v) => `${(v ?? 0).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
   const delta = (v) => (v == null ? "–" : `${v > 0 ? "▲ " : v < 0 ? "▼ " : ""}${rpS(Math.abs(v))}`);
 
-  const st = { tab: "ringkasan", rv: { cmp: "", jenis: "", brand: "", q: "" }, cache: new Map(), brand: "", skuQ: "", loaded: false, cfg: null, rows: [], per: "minggu", sel: null, dim: "kategori", up: null };
+  const st = { tab: "ringkasan", rv: { cmp: "", jenis: "", brand: "", q: "" }, cache: new Map(), brand: "", skuQ: "", loaded: false, cfg: null, rows: [], bb: new Map(), plan: new Map(), bbQ: "", bbOnly: false, per: "minggu", sel: null, dim: "kategori", up: null };
   const canEdit = () => W.aksesOf("budget") === "edit";
   const isAdmin = () => W.me()?.role === "admin";
 
@@ -74,7 +74,7 @@
   layout.id = "budLayout";
   layout.hidden = true;
   layout.className = "layout single bud-layout";
-  const TABS = [["ringkasan", "📊 Ringkasan"], ["rekap", "🗓 Rekap periode"], ["kategori", "🏷 Kategori"], ["merek", "🏭 Brand"], ["lokasi", "📍 Lokasi"], ["sku", "📦 SKU"], ["naik", "📈 Naik terbesar"]];
+  const TABS = [["ringkasan", "📊 Ringkasan"], ["rekap", "🗓 Rekap periode"], ["kategori", "🏷 Kategori"], ["merek", "🏭 Brand"], ["bb", "🎯 Budget brand"], ["lokasi", "📍 Lokasi"], ["sku", "📦 SKU"], ["naik", "📈 Naik terbesar"]];
   layout.innerHTML = `
     <main class="main bud-main">
       <section class="kpis bud-kpis" id="budKpis"></section>
@@ -146,6 +146,8 @@
       sb.from("budget_pengaturan").select("*").eq("id", 1).maybeSingle(),
       sb.from("budget_snapshot").select("*").order("tanggal", { ascending: false }),
     ]);
+    const bbRes = await sb.from("budget_brand").select("merek,budget,catatan");
+    st.bb = new Map((bbRes.data || []).map((x) => [x.merek, { budget: +x.budget, catatan: x.catatan || "" }]));
     const err = c.error || s.error;
     if (err) {
       $("#budTable").innerHTML = `<tbody><tr><td><div class="error">${esc(/relation|does not exist|schema cache/i.test(err.message) ? "Tabel budget belum ada (migrasi 20261214010000_budget_stok.sql belum diterapkan)." : authError(err))}</div></td></tr></tbody>`;
@@ -172,7 +174,7 @@
     else renderRinci();
     if (!rvLayout.hidden) renderRv();
   }
-  const RT = { kategori: "🏷 Nilai stok per kategori", merek: "🏭 Nilai stok per brand (Manufacturer Code)", lokasi: "📍 Nilai stok per lokasi", sku: "📦 Nilai stok per SKU", naik: "📈 SKU dengan kenaikan nilai terbesar" };
+  const RT = { kategori: "🏷 Nilai stok per kategori", merek: "🏭 Nilai stok per brand (Manufacturer Code)", lokasi: "📍 Nilai stok per lokasi", sku: "📦 Nilai stok per SKU", bb: "🎯 Budget & kalkulator per brand", naik: "📈 SKU dengan kenaikan nilai terbesar" };
   function snapOpts(sel, filter = () => true) {
     return st.rows.filter(filter).map((r) => `<option value="${r.id}" ${r.id === sel ? "selected" : ""}>${esc(fmtDate(r.tanggal))}${r.sumber === "manual" ? " (manual)" : ""}</option>`).join("");
   }
@@ -322,12 +324,91 @@
     </div>`;
   }
 
+  // ---------- 🎯 Budget per brand + kalkulator ----------
+  // Status per brand: (nilai stok + rencana beli) / budget brand → Aman / Waspada (≥ ambang) / Lewat budget (> 100%)
+  function bbRows(r) {
+    const stok = new Map((r.rincian?.merek || []).map((m) => [m.k, m]));
+    const names = new Set([...stok.keys(), ...st.bb.keys()]);
+    const amb = +st.cfg.ambang_waspada;
+    return [...names].map((k) => {
+      const m = stok.get(k), b = st.bb.get(k), plan = st.plan.get(k) || 0, nilai = m ? +m.nilai : 0;
+      const after = nilai + plan, budget = b ? b.budget : null;
+      const used = budget ? (after / budget) * 100 : null, usedNow = budget ? (nilai / budget) * 100 : null;
+      const lv = budget == null ? "none" : used > 100 ? "over" : used >= amb ? "waspada" : "aman";
+      return { k, nilai, qty: m ? +m.qty : 0, n: m ? m.n : 0, budget, plan, after, sisa: budget == null ? null : budget - nilai, sisaAfter: budget == null ? null : budget - after, used, usedNow, lv, catatan: b?.catatan || "" };
+    }).sort((a, b) => b.nilai - a.nilai || a.k.localeCompare(b.k));
+  }
+  const BBLV = { aman: ["b-green", "✅ Aman"], waspada: ["b-orange", "⚠ Waspada"], over: ["b-red", "⛔ Lewat budget"], none: ["b-gray", "Belum diset"] };
+  function renderBB(box, r) {
+    const all = bbRows(r), ed = canEdit(), q = st.bbQ.trim().toLowerCase();
+    const list = all.filter((x) => (!st.bbOnly || x.budget != null) && (!q || x.k.toLowerCase().includes(q)));
+    const withB = all.filter((x) => x.budget != null), bv = +st.cfg.book_value;
+    const totB = withB.reduce((a, x) => a + x.budget, 0), totPlan = all.reduce((a, x) => a + x.plan, 0);
+    const over = withB.filter((x) => x.lv === "over"), was = withB.filter((x) => x.lv === "waspada");
+    const overNow = withB.filter((x) => x.usedNow > 100);
+    const totalAfter = r.nilai_stok + totPlan;
+    const warn = [];
+    const sudah = over.filter((x) => x.usedNow > 100), akan = over.filter((x) => x.usedNow <= 100);
+    const fmtO = (l) => `${l.slice(0, 6).map((x) => `${esc(x.k)} (${pct(x.used)}, lebih ${esc(rpS(-x.sisaAfter))})`).join(", ")}${l.length > 6 ? "…" : ""}`;
+    if (akan.length) warn.push(["b-red", `⛔ Rencana beli membuat ${akan.length} brand melewati budget: ${fmtO(akan)}. Kurangi / tunda PO-nya.`]);
+    if (sudah.length) warn.push(["b-red", `⛔ ${sudah.length} brand sudah melewati budget${totPlan ? " (termasuk rencana)" : ""}: ${fmtO(sudah)}. Tahan pembelian brand ini.`]);
+    if (was.length) warn.push(["b-orange", `⚠ ${was.length} brand mendekati budget (≥ ${pct(+st.cfg.ambang_waspada)}): ${was.slice(0, 6).map((x) => `${esc(x.k)} ${pct(x.used)}`).join(", ")}${was.length > 6 ? "…" : ""}`]);
+    if (totPlan && totalAfter > bv) warn.push(["b-red", `⛔ Total rencana beli ${esc(rpS(totPlan))} membuat nilai stok ${esc(rpS(totalAfter))} melewati book value ${esc(rpS(bv))}.`]);
+    if (totB > bv) warn.push(["b-orange", `⚠ Jumlah budget semua brand (${esc(rpS(totB))}) lebih besar dari book value (${esc(rpS(bv))}).`]);
+    const kp = [
+      { l: `Budget dialokasikan · ${withB.length} brand`, v: rpS(totB), a: "var(--brand)", t: `${pct(bv ? (totB / bv) * 100 : 0)} dari book value ${rp(bv)}` },
+      { l: "Belum dialokasikan", v: rpS(bv - totB), a: bv - totB < 0 ? "var(--red)" : "var(--gray)", t: "Book value − total budget brand" },
+      { l: "Rencana beli (kalkulator)", v: totPlan ? rpS(totPlan) : "–", a: "var(--blue)", t: totPlan ? `Nilai stok setelah beli ${rp(totalAfter)} · sisa budget total ${rp(bv - totalAfter)}` : "Isi kolom Rencana beli" },
+      { l: "Brand lewat / waspada", v: `${over.length} / ${was.length}`, a: over.length ? "var(--red)" : was.length ? "var(--orange)" : "var(--green)", t: `Saat ini (tanpa rencana) lewat budget: ${overNow.length}` },
+    ];
+    box.innerHTML = `<div class="bb-kpis">${kp.map((x) => `<div class="kpi" style="--accent:${x.a}" title="${esc(x.t)}"><div class="label">${esc(x.l)}</div><div class="value">${esc(x.v)}</div></div>`).join("")}</div>
+      ${warn.length ? `<div class="bb-warn">${warn.map(([c, t]) => `<div class="bb-w ${c}">${t}</div>`).join("")}</div>` : ""}
+      <div class="bb-tools">
+        <input type="search" id="bbQ" placeholder="Cari brand…" value="${esc(st.bbQ)}" autocomplete="off" />
+        <label class="bb-chk"><input type="checkbox" id="bbOnly" ${st.bbOnly ? "checked" : ""}/> Hanya brand yang punya budget</label>
+        ${totPlan ? `<button class="btn ghost" id="bbClear">✕ Kosongkan rencana</button>` : ""}
+        ${ed ? `<span class="bb-add"><input id="bbNewK" placeholder="Brand baru (tanpa stok)" autocomplete="off" /><input id="bbNewV" placeholder="Budget, mis. 1,5 M" inputmode="decimal" autocomplete="off" /><button class="btn light" id="bbNewBtn">＋ Tambah</button></span>` : ""}
+      </div>
+      <p class="hint">Urut nilai stok terbesar → terkecil (data ${esc(fmtDate(r.tanggal))}). Budget brand ${ed ? "diisi langsung di tabel (tersimpan otomatis; kosongkan untuk menghapus)" : "hanya bisa diubah akun dengan akses Edit"}. Kolom <b>Rencana beli</b> = kalkulator: isi nilai PO yang akan dibuat untuk cek apakah brand tersebut masih masuk budget (tidak disimpan). Format: 350000000 / 350 jt / 1,2 M.</p>
+      <div class="table-wrap"><table class="listing bb-table"><colgroup><col style="width:34px" /><col /><col style="width:110px" /><col style="width:130px" /><col style="width:110px" /><col style="width:130px" /><col style="width:120px" /><col style="width:150px" /></colgroup>
+      <thead><tr><th class="num">#</th><th>Brand</th><th class="num">Nilai stok</th><th class="num">Budget brand</th><th class="num">Sisa budget</th><th class="num">Rencana beli</th><th class="num">Sisa setelah beli</th><th>Pemakaian</th></tr></thead>
+      <tbody>${list.map((x, i) => `<tr class="bb-${x.lv}" data-bb="${esc(x.k)}">
+        <td class="num sub2">${i + 1}</td>
+        <td><span class="ell"><strong>${esc(x.k)}</strong></span><span class="ell sub2">${nf.format(x.qty)} unit · ${nf.format(x.n)} SKU · ${pct(r.nilai_stok ? (x.nilai / r.nilai_stok) * 100 : 0)} dari stok</span></td>
+        <td class="num" title="${esc(rp(x.nilai))}">${esc(rpS(x.nilai))}</td>
+        <td class="num">${ed ? `<input class="bb-in" data-bbset="${esc(x.k)}" value="${x.budget == null ? "" : esc(nf.format(x.budget))}" placeholder="– set –" inputmode="decimal" title="${esc(x.budget == null ? "Belum ada budget" : rp(x.budget))}" />` : esc(x.budget == null ? "–" : rpS(x.budget))}</td>
+        <td class="num ${x.sisa != null && x.sisa < 0 ? "bud-up" : ""}" title="${esc(x.sisa == null ? "" : rp(x.sisa))}">${esc(x.sisa == null ? "–" : (x.sisa < 0 ? "−" : "") + rpS(Math.abs(x.sisa)))}</td>
+        <td class="num"><input class="bb-in" data-bbplan="${esc(x.k)}" value="${x.plan ? esc(nf.format(x.plan)) : ""}" placeholder="0" inputmode="decimal" /></td>
+        <td class="num ${x.sisaAfter != null && x.sisaAfter < 0 ? "bud-up" : ""}" title="${esc(x.sisaAfter == null ? "" : rp(x.sisaAfter))}">${esc(x.sisaAfter == null ? (x.plan ? "budget belum diset" : "–") : (x.sisaAfter < 0 ? "−" : "") + rpS(Math.abs(x.sisaAfter)))}</td>
+        <td>${x.budget == null ? `<span class="badge b-gray">Belum diset</span>` : `<div class="bb-meter"><span style="width:${Math.min(100, x.used)}%" class="${x.lv}"></span>${x.plan ? `<i style="left:${Math.min(100, x.usedNow)}%"></i>` : ""}</div><span class="badge ${BBLV[x.lv][0]}">${BBLV[x.lv][1]} ${pct(x.used)}</span>`}</td>
+      </tr>`).join("") || `<tr><td colspan="8" class="empty">Tidak ada brand.</td></tr>`}</tbody>
+      <tfoot><tr><th></th><th>Total (${list.length} brand)</th><th class="num">${esc(rpS(list.reduce((a, x) => a + x.nilai, 0)))}</th><th class="num">${esc(rpS(list.reduce((a, x) => a + (x.budget || 0), 0)))}</th><th></th><th class="num">${esc(rpS(list.reduce((a, x) => a + x.plan, 0)))}</th><th></th><th></th></tr></tfoot></table></div>`;
+  }
+  async function saveBB(k, txt) {
+    k = String(k || "").trim(); if (!k) return;
+    const t = String(txt ?? "").trim();
+    if (!t) {
+      if (!st.bb.has(k)) return;
+      const { error } = await sb.from("budget_brand").delete().eq("merek", k);
+      if (error) return toast(authError(error));
+      st.bb.delete(k); toast(`Budget ${k} dihapus.`);
+    } else {
+      const v = parseNominal(t);
+      if (v == null) { toast("Budget harus berupa angka (mis. 1500000000 / 1,5 M / 750 jt)."); renderRinci(); return; }
+      const { error } = await sb.from("budget_brand").upsert({ merek: k, budget: v }, { onConflict: "merek" });
+      if (error) return toast(authError(error));
+      st.bb.set(k, { ...(st.bb.get(k) || {}), budget: v }); toast(`Budget ${k}: ${rp(v)}.`);
+    }
+    renderRinci();
+  }
+
   async function renderRinci() {
     const r = st.rows.find((x) => x.id === st.sel), box = $("#budRinci");
     $("#budSelLbl").textContent = r ? `data per ${fmtDate(r.tanggal)}` : "";
     if (!r) { box.innerHTML = `<p class="empty">Pilih periode.</p>`; return; }
     const R = r.rincian || {}, dim = st.dim;
     if (r.sumber === "manual") { box.innerHTML = `<p class="empty">Snapshot input manual: tidak ada rincian per item.${r.catatan ? `<br>Catatan: ${esc(r.catatan)}` : ""}</p>`; return; }
+    if (dim === "bb") return renderBB(box, r);
     if (["sku", "naik", "merek"].includes(dim)) {
       box.innerHTML = `<p class="loading">Memuat item…</p>`;
       const prev = prevOf(r);
@@ -816,7 +897,24 @@
   });
   let sq;
   $("#budRinci").addEventListener("input", (e) => { if (e.target.id === "budSkuQ") { clearTimeout(sq); sq = setTimeout(() => { st.skuQ = e.target.value; renderRinci(); }, 200); } });
-  $("#budRinci").addEventListener("change", (e) => { if (e.target.id === "budSkuBrand") { st.brand = e.target.value; renderRinci(); } });
+  $("#budRinci").addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.id === "budSkuBrand") { st.brand = t.value; renderRinci(); }
+    else if (t.id === "bbOnly") { st.bbOnly = t.checked; renderRinci(); }
+    else if (t.dataset.bbset != null) saveBB(t.dataset.bbset, t.value);
+    else if (t.dataset.bbplan != null) {
+      const v = t.value.trim() ? parseNominal(t.value) : 0;
+      if (v == null) { toast("Rencana beli harus angka."); t.value = ""; return; }
+      if (v) st.plan.set(t.dataset.bbplan, v); else st.plan.delete(t.dataset.bbplan);
+      renderRinci();
+    }
+  });
+  $("#budRinci").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.classList.contains("bb-in")) e.target.blur(); });
+  let bq; $("#budRinci").addEventListener("input", (e) => { if (e.target.id === "bbQ") { clearTimeout(bq); bq = setTimeout(() => { st.bbQ = e.target.value; renderRinci().then(() => { const i = $("#bbQ"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 250); } });
+  $("#budRinci").addEventListener("click", (e) => {
+    if (e.target.id === "bbClear") { st.plan.clear(); renderRinci(); }
+    else if (e.target.id === "bbNewBtn") { const k = $("#bbNewK").value.trim().toUpperCase(), v = $("#bbNewV").value; if (!k || !v.trim()) return toast("Isi nama brand dan budget."); saveBB(k, v); }
+  });
   $("#budMBody").addEventListener("change", async (e) => {
     if (e.target.id === "budFile") {
       const file = e.target.files[0]; if (!file) return;
