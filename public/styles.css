@@ -917,3 +917,7 @@ tr.bb-over td { background: #fff5f5; }
 .rv-sumt tfoot th { border-top: 2px solid var(--line, #e5e7eb); }
 .rv-notes { padding: 0 14px 12px; font-size: 13px; line-height: 1.5; max-height: 460px; overflow: auto; }
 .rv-notes h4 { margin: 10px 0 4px; font-size: 13px; } .rv-notes p { margin: 0 0 6px; }
+/* Reval/Budget: area utama bisa di-scroll saat konten lebih tinggi dari layar */
+.bud-main { overflow-y: auto; }
+.bud-main > * { flex-shrink: 0; }
+.bud-main > .grow, .bud-main > .bud-pane.card { flex-shrink: 1; min-height: 460px; }
