@@ -859,3 +859,10 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
 .bud-table td .badge { white-space: nowrap; }
 .bud-sim input { font: inherit; font-weight: 400; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; }
 .bud-items { table-layout: fixed; width: 100%; }
+.bud-skubar { display: flex; gap: 8px; margin-bottom: 6px; }
+.bud-skubar .search { flex: 1; }
+.bud-skubar select { max-width: 160px; }
+.bud-rinci [data-sku], .bud-rinci [data-brand] { cursor: pointer; }
+.bud-rinci [data-sku]:hover td, .bud-rinci [data-brand]:hover td { background: var(--blue-bg); }
+.bud-brand td .bud-bt { display: block; height: 4px; margin-top: 3px; }
+#budDim { flex-wrap: wrap; } #budDim .tab { padding: 4px 9px; font-size: 12px; }

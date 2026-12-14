@@ -146,6 +146,10 @@ bila komitmen PO pembelian yang belum masuk gudang diisi, ditampilkan juga *sisa
 - **⬆ Unggah stok**: Excel item ledger (No. Item, Remaining Quantity, Cost Amount Remaining; opsional Location Code) atau item list
   (Inventory × Unit Cost). Lokasi milik entitas lain / titipan bisa dikeluarkan sebelum disimpan. Kategori/merek diambil dari file atau item list GP.
   Disimpan sebagai satu snapshot per tanggal data (total + ringkasan per kategori/merek/lokasi + 300 item terbesar); file tidak disimpan.
+- Semua SKU per snapshot disimpan di `budget_item` (migrasi `20261214020000_budget_item.sql`). Tab rincian:
+  **Brand** (Manufacturer Code: nilai, jumlah SKU, porsi, perubahan vs snapshot sebelumnya; klik = SKU brand itu),
+  **SKU** (cari No. item / Search Description + filter brand; klik SKU = riwayat qty, nilai & HPP/unit per snapshot),
+  **Reval** (SKU yang HPP/unit-nya berubah vs snapshot sebelumnya + dampaknya ke nilai stok; *Reval* = qty sama tapi HPP berubah, *Average* = HPP berubah karena barang masuk/keluar).
 - **＋ Input manual**: nilai stok tanpa file. Komitmen & catatan bisa diubah dari tabel rekap.
 - Grafik tren vs garis book value & ambang waspada (default 90%), rekap per periode, rincian per kategori/merek/lokasi, *naik terbesar* vs snapshot sebelumnya,
   **simulasi pembelian** (sisa budget bila PO baru diterbitkan) dan catatan audit (over budget, data basi, perkiraan budget habis).

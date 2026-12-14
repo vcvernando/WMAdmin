@@ -25,7 +25,7 @@
   const pct = (v) => `${(v ?? 0).toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
   const delta = (v) => (v == null ? "–" : `${v > 0 ? "▲ " : v < 0 ? "▼ " : ""}${rpS(Math.abs(v))}`);
 
-  const st = { loaded: false, cfg: null, rows: [], per: "minggu", sel: null, dim: "kategori", up: null };
+  const st = { cache: new Map(), brand: "", skuQ: "", loaded: false, cfg: null, rows: [], per: "minggu", sel: null, dim: "kategori", up: null };
   const canEdit = () => W.aksesOf("budget") === "edit";
   const isAdmin = () => W.me()?.role === "admin";
 
@@ -97,8 +97,8 @@
         <section class="card flow">
           <header class="card-head"><h3>🔎 Rincian <span class="hint" id="budSelLbl"></span></h3>
             <div class="tabs" id="budDim">
-              <button class="tab" data-dim="kategori">Kategori</button><button class="tab" data-dim="merek">Merek</button>
-              <button class="tab" data-dim="lokasi">Lokasi</button><button class="tab" data-dim="naik">Naik terbesar</button><button class="tab" data-dim="top">Top item</button>
+              <button class="tab" data-dim="kategori">Kategori</button><button class="tab" data-dim="merek">Brand</button>
+              <button class="tab" data-dim="lokasi">Lokasi</button><button class="tab" data-dim="sku">SKU</button><button class="tab" data-dim="reval">Reval</button><button class="tab" data-dim="naik">Naik terbesar</button>
             </div></header>
           <div class="scroll bud-rinci" id="budRinci"></div>
         </section>
@@ -243,35 +243,129 @@
       </tr>`; }).join("")}</tbody>` : "";
   }
 
-  function renderRinci() {
+  // Semua SKU per snapshot (budget_item), di-cache; snapshot lama tanpa budget_item memakai rincian.top
+  async function itemsOf(r) {
+    if (!r) return null;
+    if (st.cache.has(r.id)) return st.cache.get(r.id);
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from("budget_item").select("no,search_desc,deskripsi,kategori,merek,qty,nilai").eq("snapshot_id", r.id).order("nilai", { ascending: false }).range(from, from + 999);
+      if (error || !data) break;
+      out.push(...data.map((d) => ({ no: d.no, desc: d.search_desc || d.deskripsi || "", deskripsi: d.deskripsi || "", kategori: d.kategori || "", merek: d.merek || "", qty: +d.qty, nilai: +d.nilai })));
+      if (data.length < 1000) break;
+    }
+    const v = out.length ? { full: true, list: out } : r.rincian?.top ? { full: false, list: r.rincian.top } : null;
+    st.cache.set(r.id, v);
+    return v;
+  }
+  const prevOf = (r) => st.rows.find((x) => x.tanggal < r.tanggal && x.sumber === "unggah");
+  const uc = (x) => (x && x.qty > 0 ? x.nilai / x.qty : null);
+
+  async function renderRinci() {
     const r = st.rows.find((x) => x.id === st.sel), box = $("#budRinci");
     $("#budSelLbl").textContent = r ? `· data ${fmtDate(r.tanggal)}` : "";
     if (!r) { box.innerHTML = `<p class="empty">Pilih periode.</p>`; return; }
-    const R = r.rincian || {};
-    if (r.sumber === "manual" && !R.top) { box.innerHTML = `<p class="empty">Snapshot input manual: tidak ada rincian per item.${r.catatan ? `<br>Catatan: ${esc(r.catatan)}` : ""}</p>`; return; }
-    if (st.dim === "top" || st.dim === "naik") {
-      let list = R.top || [];
-      if (st.dim === "naik") {
-        const prev = st.rows.find((x) => x.tanggal < r.tanggal && x.rincian?.top);
-        if (!prev) { box.innerHTML = `<p class="empty">Butuh snapshot sebelumnya (hasil unggah) untuk membandingkan.</p>`; return; }
-        const pm = new Map(prev.rincian.top.map((t) => [t.no, t]));
-        list = list.map((t) => ({ ...t, d: t.nilai - (pm.get(t.no)?.nilai || 0), baru: !pm.has(t.no) })).filter((t) => t.d > 0).sort((a, b) => b.d - a.d).slice(0, 50);
-        box.innerHTML = `<p class="hint">Dibanding ${esc(fmtDate(prev.tanggal))} · item dengan kenaikan nilai stok terbesar (cek apakah pembelian ini sesuai rencana).</p>` + itemTable(list, true);
+    const R = r.rincian || {}, dim = st.dim;
+    if (r.sumber === "manual") { box.innerHTML = `<p class="empty">Snapshot input manual: tidak ada rincian per item.${r.catatan ? `<br>Catatan: ${esc(r.catatan)}` : ""}</p>`; return; }
+    if (["sku", "reval", "naik"].includes(dim) || dim === "merek") {
+      box.innerHTML = `<p class="loading">Memuat item…</p>`;
+      const prev = prevOf(r);
+      const [cur, old] = await Promise.all([itemsOf(r), dim === "sku" ? null : itemsOf(prev)]);
+      if (st.sel !== r.id || st.dim !== dim) return; // sudah pindah
+      if (!cur) { box.innerHTML = `<p class="empty">Tidak ada rincian item.</p>`; return; }
+      const partial = cur.full ? "" : `<p class="hint">Snapshot ini diunggah sebelum fitur SKU: hanya ${cur.list.length} item terbesar. Unggah ulang file-nya untuk data lengkap.</p>`;
+      const pm = old ? new Map(old.list.map((t) => [t.no, t])) : new Map();
+      if (dim === "merek") return renderBrand(box, cur, old, prev, partial);
+      if (dim === "sku") return renderSku(box, cur, pm, partial);
+      if (!old) { box.innerHTML = `<p class="empty">Butuh snapshot unggahan sebelumnya untuk membandingkan.</p>`; return; }
+      if (dim === "naik") {
+        const list = cur.list.map((t) => ({ ...t, d: t.nilai - (pm.get(t.no)?.nilai || 0), baru: !pm.has(t.no) })).filter((t) => t.d > 0).sort((a, b) => b.d - a.d).slice(0, 100);
+        box.innerHTML = `<p class="hint">Dibanding ${esc(fmtDate(prev.tanggal))} · kenaikan nilai stok terbesar per SKU (cek apakah pembelian ini sesuai rencana).</p>${partial}` + itemTable(list, true);
         return;
       }
-      box.innerHTML = `<p class="hint">${nf.format(Math.min(list.length, TOP_N))} item bernilai terbesar (dari ${nf.format(r.jml_item || 0)} item ber-stok).</p>` + itemTable(list.slice(0, 100));
-      return;
+      return renderReval(box, cur, pm, prev, partial);
     }
-    const g = R[st.dim] || [];
-    if (!g.length) { box.innerHTML = `<p class="empty">File yang diunggah tidak punya kolom ${st.dim === "lokasi" ? "Location Code" : st.dim === "merek" ? "merek" : "kategori"}.</p>`; return; }
-    const max = Math.max(...g.map((x) => x.nilai), 1), tot = g.reduce((a, x) => a + x.nilai, 0) || 1;
-    box.innerHTML = `<ul class="bud-bars">${g.slice(0, 40).map((x) => `<li title="${esc(rp(x.nilai))} · ${nf.format(x.qty || 0)} unit · ${nf.format(x.n || 0)} item">
-      <span class="bud-bl">${esc(x.k || "(kosong)")}</span><span class="bud-bt"><span style="width:${(x.nilai / max) * 100}%"></span></span>
-      <span class="bud-bv">${esc(rpS(x.nilai))} <span class="sub2">${pct((x.nilai / tot) * 100)}</span></span></li>`).join("")}</ul>
-      ${R.lokasi_keluar?.length && st.dim === "lokasi" ? `<p class="hint">Lokasi tidak dihitung: ${esc(R.lokasi_keluar.join(", "))}</p>` : ""}`;
+    const g = R[dim] || [];
+    if (!g.length) { box.innerHTML = `<p class="empty">File yang diunggah tidak punya kolom ${dim === "lokasi" ? "Location Code" : "kategori"}.</p>`; return; }
+    box.innerHTML = bars(g) + (R.lokasi_keluar?.length && dim === "lokasi" ? `<p class="hint">Lokasi tidak dihitung: ${esc(R.lokasi_keluar.join(", "))}</p>` : "");
   }
-  const itemTable = (list, naik) => `<table class="listing bud-items"><colgroup><col /><col style="width:22%" /><col style="width:52px" /><col style="width:76px" />${naik ? `<col style="width:72px" />` : ""}</colgroup><thead><tr><th>Item</th><th>Kategori / merek</th><th class="num">Qty</th><th class="num">Nilai</th>${naik ? `<th class="num">Naik</th>` : ""}</tr></thead><tbody>
-    ${list.map((t) => `<tr><td><span class="ell" title="${esc(t.desc)}"><strong>${esc(t.no)}</strong>${t.baru ? ` <span class="badge b-blue">baru</span>` : ""}</span><span class="ell sub2">${esc(t.desc || "")}</span></td>
+  function bars(g) {
+    const max = Math.max(...g.map((x) => x.nilai), 1), tot = g.reduce((a, x) => a + x.nilai, 0) || 1;
+    return `<ul class="bud-bars">${g.slice(0, 40).map((x) => `<li title="${esc(rp(x.nilai))} · ${nf.format(x.qty || 0)} unit · ${nf.format(x.n || 0)} item">
+      <span class="bud-bl">${esc(x.k || "(kosong)")}</span><span class="bud-bt"><span style="width:${(x.nilai / max) * 100}%"></span></span>
+      <span class="bud-bv">${esc(rpS(x.nilai))} <span class="sub2">${pct((x.nilai / tot) * 100)}</span></span></li>`).join("")}</ul>`;
+  }
+  const grpBy = (list) => {
+    const m = new Map();
+    for (const x of list) { const k = x.merek || "(tanpa brand)"; const g = m.get(k) || { k, nilai: 0, qty: 0, n: 0 }; g.nilai += x.nilai; g.qty += x.qty; g.n++; m.set(k, g); }
+    return m;
+  };
+  function renderBrand(box, cur, old, prev, partial) {
+    const now = grpBy(cur.list), was = old ? grpBy(old.list) : new Map();
+    const tot = [...now.values()].reduce((a, x) => a + x.nilai, 0) || 1;
+    const list = [...now.values()].sort((a, b) => b.nilai - a.nilai);
+    if (list.length === 1 && list[0].k === "(tanpa brand)") { box.innerHTML = `<p class="empty">Belum ada data brand. Sertakan kolom Manufacturer Code di file, atau unggah item list di GP Calculation.</p>`; return; }
+    box.innerHTML = `${partial}<p class="hint">Manufacturer Code · klik brand untuk melihat SKU-nya${prev ? ` · perubahan vs ${esc(fmtDate(prev.tanggal))}` : ""}.</p>
+      <table class="listing bud-items bud-brand"><colgroup><col /><col style="width:52px" /><col style="width:80px" /><col style="width:48px" />${prev ? `<col style="width:80px" />` : ""}</colgroup>
+      <thead><tr><th>Brand</th><th class="num">SKU</th><th class="num">Nilai</th><th class="num">Porsi</th>${prev ? `<th class="num">Perubahan</th>` : ""}</tr></thead><tbody>
+      ${list.map((g) => { const d = prev ? g.nilai - (was.get(g.k)?.nilai || 0) : null; return `<tr data-brand="${esc(g.k)}" title="${esc(rp(g.nilai))} · ${nf.format(g.qty)} unit">
+        <td><strong>${esc(g.k)}</strong><span class="bud-bt"><span style="width:${(g.nilai / list[0].nilai) * 100}%"></span></span></td><td class="num">${nf.format(g.n)}</td>
+        <td class="num">${esc(rpS(g.nilai))}</td><td class="num">${pct((g.nilai / tot) * 100)}</td>
+        ${prev ? `<td class="num ${d > 0 ? "bud-up" : d < 0 ? "bud-down" : ""}">${esc(delta(d))}</td>` : ""}</tr>`; }).join("")}</tbody></table>`;
+  }
+  function renderSku(box, cur, pm, partial) {
+    const brands = [...new Set(cur.list.map((x) => x.merek).filter(Boolean))].sort();
+    const q = st.skuQ.trim().toLowerCase();
+    const list = cur.list.filter((x) => (!st.brand || (x.merek || "") === st.brand) && (!q || `${x.no} ${x.desc} ${x.deskripsi || ""}`.toLowerCase().includes(q)));
+    const tot = list.reduce((a, x) => a + x.nilai, 0);
+    const keep = document.activeElement?.id === "budSkuQ";
+    box.innerHTML = `<div class="bud-skubar"><label class="search"><span aria-hidden="true">🔍</span><input id="budSkuQ" type="search" placeholder="Cari No. item / search desc…" value="${esc(st.skuQ)}" autocomplete="off" /></label>
+      <select id="budSkuBrand"><option value="">Semua brand</option>${brands.map((b) => `<option ${b === st.brand ? "selected" : ""}>${esc(b)}</option>`).join("")}</select></div>
+      ${partial}<p class="hint">${nf.format(list.length)} SKU · ${esc(rpS(tot))} · klik SKU untuk riwayat nilai &amp; HPP per snapshot.</p>
+      ${itemTable(list.slice(0, 300).map((t) => ({ ...t, baru: pm.size && !pm.has(t.no) })), false, true)}${list.length > 300 ? `<p class="hint">Menampilkan 300 dari ${nf.format(list.length)}; persempit pencarian.</p>` : ""}`;
+    if (keep) { const i = $("#budSkuQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  }
+  function renderReval(box, cur, pm, prev, partial) {
+    const list = [];
+    for (const t of cur.list) {
+      const o = pm.get(t.no), a = uc(o), b = uc(t);
+      if (a == null || b == null || Math.abs(b - a) / a < 0.005) continue;
+      const murni = Math.abs(t.qty - o.qty) < 1e-6;
+      list.push({ ...t, ucOld: a, ucNew: b, impact: t.qty * (b - a), murni });
+    }
+    list.sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact));
+    const tot = list.reduce((a, x) => a + x.impact, 0), totM = list.filter((x) => x.murni).reduce((a, x) => a + x.impact, 0);
+    box.innerHTML = `${partial}<p class="hint">HPP/unit berubah vs ${esc(fmtDate(prev.tanggal))}. <b>Reval</b> = qty sama tapi HPP berubah (revaluasi); <b>Average</b> = HPP berubah karena ada barang masuk/keluar dengan harga lain.</p>
+      <div class="gp-kv"><span>${nf.format(list.length)} SKU berubah HPP · dampak ke nilai stok</span><span class="${tot > 0 ? "bud-up" : "bud-down"}">${esc(delta(tot))}</span></div>
+      <div class="gp-kv"><span>Dari reval (qty tetap): ${nf.format(list.filter((x) => x.murni).length)} SKU</span><span class="${totM > 0 ? "bud-up" : "bud-down"}">${esc(delta(totM))}</span></div>
+      <table class="listing bud-items"><colgroup><col /><col style="width:60px" /><col style="width:150px" /><col style="width:76px" /></colgroup>
+      <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">HPP/unit lama → baru</th><th class="num">Dampak</th></tr></thead><tbody>
+      ${list.slice(0, 200).map((t) => `<tr data-sku="${esc(t.no)}"><td><span class="ell"><strong>${esc(t.no)}</strong> <span class="badge ${t.murni ? "b-purple" : "b-gray"}">${t.murni ? "Reval" : "Average"}</span></span><span class="ell sub2">${esc(t.desc || "")}${t.merek ? ` · ${esc(t.merek)}` : ""}</span></td>
+        <td class="num">${nf.format(t.qty)}</td><td class="num">${esc(rpS(t.ucOld))} → ${esc(rpS(t.ucNew))}<span class="sub2"> ${t.ucNew > t.ucOld ? "+" : ""}${pct(((t.ucNew - t.ucOld) / t.ucOld) * 100)}</span></td>
+        <td class="num ${t.impact > 0 ? "bud-up" : "bud-down"}">${esc(delta(t.impact))}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">Tidak ada perubahan HPP.</td></tr>`}</tbody></table>`;
+  }
+
+  async function openSkuHist(no) {
+    openModal(`📦 Riwayat ${no}`, `<p class="loading">Memuat…</p>`);
+    const { data, error } = await sb.from("budget_item").select("snapshot_id,search_desc,deskripsi,kategori,merek,qty,nilai").eq("no", no);
+    if (error) { $("#budMBody").innerHTML = `<div class="error">${esc(authError(error))}</div>`; return; }
+    const by = new Map((data || []).map((d) => [d.snapshot_id, d]));
+    const hist = [...st.rows].filter((r) => r.sumber === "unggah").sort((a, b) => a.tanggal.localeCompare(b.tanggal)).map((r) => {
+      const d = by.get(r.id) || (st.cache.get(r.id)?.full ? null : r.rincian?.top?.find((t) => t.no === no));
+      return { r, d: d ? { qty: +d.qty, nilai: +d.nilai } : by.size || st.cache.get(r.id)?.full ? { qty: 0, nilai: 0 } : null };
+    }).filter((h) => h.d);
+    const info = data?.[0] || {};
+    $("#budMBody").innerHTML = `<p><strong>${esc(info.search_desc || "")}</strong> ${esc(info.deskripsi || "")}<br><span class="hint">${esc([info.kategori, info.merek].filter(Boolean).join(" · "))}</span></p>
+      <table class="listing bud-items"><thead><tr><th>Tanggal data</th><th class="num">Qty</th><th class="num">Nilai</th><th class="num">HPP/unit</th><th class="num">Perubahan nilai</th></tr></thead><tbody>
+      ${hist.reverse().map((h, i, A) => { const p = A[i + 1]?.d; const dv = p ? h.d.nilai - p.nilai : null; const u = uc(h.d), pu = uc(p);
+        return `<tr><td>${esc(fmtDate(h.r.tanggal))}</td><td class="num">${nf.format(h.d.qty)}</td><td class="num">${esc(rp(h.d.nilai))}</td>
+        <td class="num">${u != null ? esc(rp(u)) : "–"}${u != null && pu != null && Math.abs(u - pu) / pu >= 0.005 ? ` <span class="badge ${h.d.qty === p.qty ? "b-purple" : "b-gray"}">${h.d.qty === p.qty ? "reval" : "avg"}</span>` : ""}</td>
+        <td class="num ${dv > 0 ? "bud-up" : dv < 0 ? "bud-down" : ""}">${esc(delta(dv))}</td></tr>`; }).join("") || `<tr><td colspan="5" class="empty">Tidak ada data.</td></tr>`}</tbody></table>
+      <footer class="modal-foot"><button type="button" class="btn light" data-close>Tutup</button></footer>`;
+  }
+
+  const itemTable = (list, naik, click) => `<table class="listing bud-items"><colgroup><col /><col style="width:22%" /><col style="width:52px" /><col style="width:76px" />${naik ? `<col style="width:72px" />` : ""}</colgroup><thead><tr><th>Item</th><th>Kategori / merek</th><th class="num">Qty</th><th class="num">Nilai</th>${naik ? `<th class="num">Naik</th>` : ""}</tr></thead><tbody>
+    ${list.map((t) => `<tr ${click || naik ? `data-sku="${esc(t.no)}"` : ""}><td><span class="ell" title="${esc(t.desc)}"><strong>${esc(t.no)}</strong>${t.baru ? ` <span class="badge b-blue">baru</span>` : ""}</span><span class="ell sub2">${esc(t.desc || "")}</span></td>
       <td><span class="ell sub2">${esc([t.kategori, t.merek].filter(Boolean).join(" · ") || "–")}</span></td><td class="num">${nf.format(t.qty || 0)}</td><td class="num">${esc(rpS(t.nilai))}</td>
       ${naik ? `<td class="num bud-up">${esc(rpS(t.d))}</td>` : ""}</tr>`).join("") || `<tr><td colspan="5" class="empty">Tidak ada.</td></tr>`}</tbody></table>`;
 
@@ -318,7 +412,8 @@
     lokasi: (c) => c === "location code" || c === "lokasi" || c === "location" || c === "kode lokasi",
     kategori: (c) => c === "item category code" || c === "item category" || c === "kategori",
     merek: (c) => c === "manufacturer code" || c === "manufacture code" || c === "merek" || c === "brand",
-    desc: (c) => c === "description" || c === "deskripsi" || c === "search description" || c === "item description",
+    desc: (c) => c === "description" || c === "deskripsi" || c === "item description",
+    sdesc: (c) => c === "search description" || c === "search desc" || c === "search desc." || c === "searc desc",
   };
   function parseWb(X, wb, fileName) {
     let best = null; const items = new Map();
@@ -329,10 +424,11 @@
         for (const k of Object.keys(COL)) { const i = cells.findIndex((c) => c && COL[k](c)); if (i >= 0) idx[k] = i; }
         if (idx.no == null) continue;
         // item list (untuk kategori/merek/deskripsi)
+        if (idx.desc == null && idx.sdesc != null) idx.desc = idx.sdesc;
         if (idx.desc != null && (idx.kategori != null || idx.merek != null)) {
           for (let r = h + 1; r < rows.length; r++) {
             const no = String(rows[r]?.[idx.no] ?? "").trim(); if (!no) continue;
-            items.set(no, { desc: idx.desc != null ? String(rows[r][idx.desc] ?? "").trim() : "", kategori: idx.kategori != null ? String(rows[r][idx.kategori] ?? "").trim() : "", merek: idx.merek != null ? String(rows[r][idx.merek] ?? "").trim() : "" });
+            items.set(no, { sdesc: idx.sdesc != null ? String(rows[r][idx.sdesc] ?? "").trim() : "", desc: idx.desc != null ? String(rows[r][idx.desc] ?? "").trim() : "", kategori: idx.kategori != null ? String(rows[r][idx.kategori] ?? "").trim() : "", merek: idx.merek != null ? String(rows[r][idx.merek] ?? "").trim() : "" });
           }
         }
         const valOk = idx.nilai != null || (idx.unit != null && idx.qty != null);
@@ -349,7 +445,7 @@
       const nilai = idx.nilai != null ? num(row[idx.nilai]) : qty * num(row[idx.unit]);
       if (!qty && !nilai) continue;
       const g = (k) => (idx[k] != null ? String(row[idx[k]] ?? "").trim() : "");
-      lines.push({ no, qty, nilai, lokasi: g("lokasi"), kategori: g("kategori"), merek: g("merek"), desc: g("desc") });
+      lines.push({ no, qty, nilai, lokasi: g("lokasi"), kategori: g("kategori"), merek: g("merek"), desc: g("desc"), sdesc: g("sdesc") });
     }
     const lok = [...new Set(lines.map((l) => l.lokasi).filter(Boolean))].sort();
     return { sheet: best.name, lines, items, lokasi: lok, keluar: new Set(), fileName, tanggal: window.GPParse?.guessDate(best.name, fileName) || isoToday(), viaUnit: idx.nilai == null };
@@ -359,7 +455,7 @@
     const per = new Map();
     for (const l of L) {
       const it = U.items.get(l.no) || {};
-      const a = per.get(l.no) || { no: l.no, qty: 0, nilai: 0, desc: l.desc || it.desc || "", kategori: l.kategori || it.kategori || "", merek: l.merek || it.merek || "" };
+      const a = per.get(l.no) || { no: l.no, qty: 0, nilai: 0, sdesc: l.sdesc || it.sdesc || "", desc: l.desc || it.desc || "", kategori: l.kategori || it.kategori || "", merek: l.merek || it.merek || "" };
       a.qty += l.qty; a.nilai += l.nilai; per.set(l.no, a);
     }
     const items = [...per.values()].filter((a) => a.qty > 0 || a.nilai > 0);
@@ -370,23 +466,23 @@
     };
     const r2 = (v) => Math.round(v);
     return {
-      nilai: items.reduce((a, x) => a + x.nilai, 0), qty: items.reduce((a, x) => a + x.qty, 0), n: items.length,
+      items, nilai: items.reduce((a, x) => a + x.nilai, 0), qty: items.reduce((a, x) => a + x.qty, 0), n: items.length,
       rincian: {
         kategori: items.some((x) => x.kategori) ? grp((x) => x.kategori) : [],
         merek: items.some((x) => x.merek) ? grp((x) => x.merek) : [],
         lokasi: U.lokasi.length ? grp((x) => x.lokasi, L.map((l) => ({ ...l }))) : [],
-        top: [...items].sort((a, b) => b.nilai - a.nilai).slice(0, TOP_N).map((x) => ({ ...x, nilai: r2(x.nilai), qty: Math.round(x.qty * 100) / 100 })),
+        top: [...items].sort((a, b) => b.nilai - a.nilai).slice(0, TOP_N).map((x) => ({ no: x.no, desc: x.sdesc || x.desc, kategori: x.kategori, merek: x.merek, nilai: r2(x.nilai), qty: Math.round(x.qty * 100) / 100 })),
         lokasi_keluar: [...U.keluar],
       },
     };
   }
   async function enrichFromGp(U) {
     // kategori/merek dari item list GP (bila akun boleh membaca); diam bila tidak boleh
-    const need = [...new Set(U.lines.filter((l) => !l.kategori && !U.items.has(l.no)).map((l) => l.no))];
+    const need = [...new Set(U.lines.filter((l) => (!l.merek || !l.sdesc) && !U.items.get(l.no)?.merek).map((l) => l.no))];
     for (let i = 0; i < need.length && i < 6000; i += 500) {
       const { data, error } = await sb.from("gp_item").select("no,search_desc,deskripsi,kategori,merek").in("no", need.slice(i, i + 500));
       if (error) return;
-      for (const d of data || []) U.items.set(d.no, { desc: d.search_desc || d.deskripsi || "", kategori: d.kategori || "", merek: d.merek || "" });
+      for (const d of data || []) U.items.set(d.no, { ...(U.items.get(d.no) || {}), sdesc: d.search_desc || "", desc: d.deskripsi || "", kategori: d.kategori || "", merek: d.merek || "" });
     }
   }
 
@@ -403,7 +499,7 @@
       <label>Tanggal data<input type="date" id="budTgl" value="${isoToday()}" /></label>
       <label>Komitmen PO belum masuk (Rp) <span class="hint">opsional</span><input id="budKom" inputmode="numeric" placeholder="mis. 1,2 M" /></label>
       <label class="span2">Catatan<input id="budCat" placeholder="mis. stok per Senin, setelah opname" /></label></div>
-      <p class="hint">Kolom yang dikenali: <b>No. Item</b>, <b>Remaining Quantity</b>, <b>Cost Amount Remaining</b> (atau Inventory × Unit Cost); opsional <b>Location Code</b>, kategori, merek. File GP (item list + item ledger) juga bisa. File tidak disimpan, hanya total & ringkasan per kategori/merek/lokasi + ${TOP_N} item terbesar.</p>
+      <p class="hint">Kolom yang dikenali: <b>No. Item</b>, <b>Remaining Quantity</b>, <b>Cost Amount Remaining</b> (atau Inventory × Unit Cost); opsional <b>Location Code</b>, kategori, merek. File GP (item list + item ledger) juga bisa. Sertakan <b>Search Description</b> & <b>Manufacturer Code</b> (atau item list di sheet lain) agar bisa dicari per SKU & brand. File tidak disimpan; yang disimpan qty & nilai per SKU.</p>
       <div id="budPrev"></div><p class="auth-msg" id="budUpMsg"></p>
       <footer class="modal-foot"><button type="button" class="btn light" data-close>Batal</button><button type="button" class="btn primary" id="budUpSave" disabled>Simpan snapshot</button></footer>`);
   }
@@ -479,8 +575,18 @@
     const rec = { tanggal: tgl, nilai_stok: Math.round(S.nilai * 100) / 100, qty_total: Math.round(S.qty * 100) / 100, jml_item: S.n, book_value: +st.cfg.book_value,
       komitmen: kom ?? old?.komitmen ?? null, sumber: "unggah", nama_file: U.fileName, catatan: $("#budCat").value.trim() || old?.catatan || null, rincian: S.rincian, created_nama: W.me()?.nama };
     $("#budUpSave").disabled = true;
-    const { error } = old ? await sb.from("budget_snapshot").update(rec).eq("id", old.id) : await sb.from("budget_snapshot").insert(rec);
-    if (error) { $("#budUpSave").disabled = false; return m(authError(error)); }
+    const res = old ? await sb.from("budget_snapshot").update(rec).eq("id", old.id).select("id").single() : await sb.from("budget_snapshot").insert(rec).select("id").single();
+    if (res.error) { $("#budUpSave").disabled = false; return m(authError(res.error)); }
+    const sid = res.data?.id ?? old?.id;
+    m("Menyimpan rincian per SKU…");
+    if (old) await sb.from("budget_item").delete().eq("snapshot_id", sid);
+    const rowsI = S.items.map((x) => ({ snapshot_id: sid, no: x.no, search_desc: x.sdesc || null, deskripsi: x.desc || null, kategori: x.kategori || null, merek: x.merek || null,
+      qty: Math.round(x.qty * 1e4) / 1e4, nilai: Math.round(x.nilai * 100) / 100 }));
+    for (let i = 0; i < rowsI.length; i += 1000) {
+      const { error } = await sb.from("budget_item").insert(rowsI.slice(i, i + 1000));
+      if (error) { $("#budUpSave").disabled = false; return m(`Snapshot tersimpan, tapi rincian SKU gagal: ${authError(error)}. Unggah ulang.`); }
+    }
+    st.cache.delete(sid);
     modal.hidden = true; toast(`Snapshot ${fmtDate(tgl)} tersimpan: ${rpS(S.nilai)}.`); st.sel = null; await load();
   }
 
@@ -533,6 +639,14 @@
     const tr = e.target.closest("tr[data-id]"); if (tr) { st.sel = +tr.dataset.id; render(); }
   });
   $("#budSimIn").addEventListener("input", renderSim);
+  $("#budRinci").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-brand]");
+    if (b) { st.brand = b.dataset.brand === "(tanpa brand)" ? "" : b.dataset.brand; st.skuQ = ""; st.dim = "sku"; $$("#budDim [data-dim]").forEach((x) => x.classList.toggle("on", x.dataset.dim === "sku")); renderRinci(); return; }
+    const k = e.target.closest("[data-sku]"); if (k) openSkuHist(k.dataset.sku);
+  });
+  let sq;
+  $("#budRinci").addEventListener("input", (e) => { if (e.target.id === "budSkuQ") { clearTimeout(sq); sq = setTimeout(() => { st.skuQ = e.target.value; renderRinci(); }, 200); } });
+  $("#budRinci").addEventListener("change", (e) => { if (e.target.id === "budSkuBrand") { st.brand = e.target.value; renderRinci(); } });
   $("#budMBody").addEventListener("change", async (e) => {
     if (e.target.id === "budFile") {
       const file = e.target.files[0]; if (!file) return;
