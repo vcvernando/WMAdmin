@@ -1007,51 +1007,63 @@
   }
   W.gpFitPrint = fitPrint;
 
+  // Layout mengikuti sheet "Form GP" (Excel): banner GP calculation, kolom data di kanan,
+  // tabel abu-abu, Resume ratios kiri + biaya operasional kanan, kotak Approved By.
   function printHtml(g) {
     const cfg = st.cfg, r = g.r;
     const lines = [...g.lines].sort((a, b) => a.urut - b.urut);
-    const f = [
-      ["Name Customer", g.customer], ["Project Code", g.project_code], ["Tgl Approval GP", g.tgl_signed ? fmtDate(g.tgl_signed) : ""],
-      ["Description", g.deskripsi], ["Termin", g.termin], ["Tgl Revisi GP", g.tgl_revisi ? fmtDate(g.tgl_revisi) : ""], ["Wapu/Non Wapu", g.wapu],
-      ["Deadline", g.deadline ? fmtDate(g.deadline) : ""], ["No PO/SPK", g.no_po],
-      ["Tujuan kirim", g.tujuan], ["Moda", g.moda === "udara" ? "Udara" : "Laut / Darat"], ["Dibuat oleh", `${g.kode} · ${g.dibuat_nama || ""}`], ["HPP per", cfg.item_tanggal ? `${fmtDate(cfg.item_tanggal)} (Unit Cost item list)` : ""],
-    ];
+    const fd = (d) => (d ? fmtDate(d) : "");
+    const ppnP = +cfg.ppn_persen || 0;
+    const fv = (k, v, hl) => `<div class="gpf"><span>${k} :</span><b class="${hl ? "hl" : ""}">${esc(v || "")}</b></div>`;
     const kirimX = [g.tujuan ? `${g.tujuan}${g.berat_ditagih && !g.ongkir_manual ? `, ${nf.format(g.berat_ditagih)} kg` : ""}` : "", g.ongkir_pembeli ? `ditanggung pembeli, Rp ${rp(g.biaya_kirim)} tidak dihitung` : ""].filter(Boolean).join(" · ");
     const ops = [["Biaya pengiriman", g.ongkir_pembeli ? 0 : g.biaya_kirim, kirimX], ["Packing kayu", g.biaya_packing], ["Asuransi", g.biaya_asuransi],
-      ["Cadangan insentif", g.biaya_insentif], ["Instalasi & teknisi", g.biaya_instalasi], ["Biaya lain-lain", g.biaya_lain]];
-    const sign = [["Dibuat oleh", g.kode], ["DGM / GM", cfg.approver_dgm || ""], ["Director", cfg.approver_dir || ""]];
-    return `<div class="gpp">
-      <div class="gpp-head"><div><h1>GP CALCULATION GLOBAL BRAND</h1></div>
-        <div class="gpp-no"><b>${esc(noGp(g))}</b><span>Revisi ${g.revisi} · ${esc(g.status)}</span></div></div>
-      <div class="gpp-fields">${f.map(([k, v]) => `<div><span>${k}</span><span>${esc(v || "")}</span></div>`).join("")}</div>
-      <table class="gpp-t"><thead>
-        <tr><th rowspan="2">No</th><th rowspan="2">Search Desc.</th><th rowspan="2">Description</th><th rowspan="2">Qty</th><th colspan="2">Harga Jual</th><th colspan="2">HPP (Estimate)</th><th colspan="2">Laba Kotor (GP)</th><th rowspan="2">%GP</th><th rowspan="2">Note</th></tr>
-        <tr><th>Unit</th><th>Sub-total</th><th>Unit</th><th>Sub-total</th><th>Unit</th><th>Sub-total</th></tr></thead>
-        <tbody>${lines.map((l, i) => {
-          const sub = l.qty * l.harga_jual, hs = l.hpp == null ? null : l.qty * l.hpp, gp = hs == null ? null : sub - hs;
-          return `<tr><td class="c">${i + 1}</td><td>${esc(l.search_desc || l.item_no || "")}</td><td>${esc(l.deskripsi || "")}</td><td class="n">${nf.format(l.qty)}</td>
-            <td class="n">${rp(l.harga_jual)}</td><td class="n">${rp(sub)}</td><td class="n">${rp(l.hpp)}</td><td class="n">${rp(hs)}</td>
-            <td class="n">${l.hpp == null ? "–" : rp(l.harga_jual - l.hpp)}</td><td class="n">${rp(gp)}</td><td class="n">${sub && gp != null ? pct(gp / sub) : "–"}</td><td>${esc(l.note || "")}</td></tr>`;
-        }).join("")}
-          <tr class="b"><td colspan="5">Total Packages (DPP)</td><td class="n">${rp(r.dpp)}</td><td></td><td class="n">${rp(r.hppT)}</td><td></td><td class="n">${rp(r.gp)}</td><td class="n">${pct(r.gpPct)}</td><td></td></tr>
-          <tr class="b"><td colspan="5">Total + PPN ${nf1.format((+cfg.ppn_persen || 0) * 100)}%</td><td class="n">${rp(r.dpp + r.ppn)}</td><td colspan="6"></td></tr>
-        </tbody></table>
-      <div class="gpp-bottom">
-        <div><h4>Resume ratios Net GP to</h4>
-          <div class="gpp-kv"><span>Sales</span><span>${pct(r.netPct)}</span></div>
-          <div class="gpp-kv"><span>COGS</span><span>${pct(r.rCogs)}</span></div>
-          <div class="gpp-kv"><span>COGS + Operating exp.</span><span>${pct(r.rOpex)}</span></div>
-          <div class="gpp-kv"><span>COGS + Operating exp. (inc. cost of fund ${nf1.format((+cfg.cost_of_fund || 0) * 100)}%)</span><span>${pct(r.rCof)}</span></div></div>
-        <div><h4>Biaya operasional</h4>
-          ${ops.map(([k, v, x]) => `<div class="gpp-kv"><span>${k}${x ? ` <i>(${esc(x)})</i>` : ""}</span><span>${rp(v)}</span></div>`).join("")}
-          <div class="gpp-kv b"><span>Operational Cost, Total</span><span>${rp(r.ops)}</span></div>
-          <div class="gpp-kv b"><span>Laba Bersih Proyek / Net Profit Project</span><span>${rp(r.net)}</span></div></div>
+      ["Cadangan insentive", g.biaya_insentif], ["Instalasi & teknisi", g.biaya_instalasi], ["Biaya lain-lain", g.biaya_lain]]
+      .filter(([, v], i) => i < 4 || +v);
+    const sign = [["IAM", g.kode], ["DGM / GM", cfg.approver_dgm || ""], ["Director", cfg.approver_dir || ""]];
+    const no = noGp(g), dash = no.indexOf("-");
+    const rows = lines.map((l, i) => {
+      const sub = l.qty * l.harga_jual, hs = l.hpp == null ? null : l.qty * l.hpp, gp = hs == null ? null : sub - hs;
+      return `<tr><td class="c">${i + 1}</td><td class="c">${esc(l.search_desc || l.item_no || "")}</td><td class="c">${esc(l.deskripsi || "")}</td><td class="c">${nf.format(l.qty)}</td>
+        <td class="n">${rp(l.harga_jual)}</td><td class="n">${rp(sub)}</td><td class="n">${rp(l.hpp)}</td><td class="n">${rp(hs)}</td>
+        <td class="n">${l.hpp == null ? "–" : rp(l.harga_jual - l.hpp)}</td><td class="n">${rp(gp)}</td>
+        <td class="c">${sub && gp != null ? pct(gp / sub) : "–"}</td><td class="c">${r.net && gp != null ? pct(gp / r.net) : "–"}</td><td>${esc(l.note || "")}</td></tr>`;
+    });
+    for (let i = lines.length; i < Math.max(3, Math.min(10, lines.length)); i++) rows.push(`<tr class="e"><td class="c">${i + 1}</td>${"<td></td>".repeat(12)}</tr>`);
+    return `<div class="gpp gpx">
+      <div class="gpx-no"><b>${esc(dash > 0 ? no.slice(0, dash + 1) : "GP-")}</b><b>${esc(dash > 0 ? no.slice(dash + 1) : no)}</b>
+        <span>Revisi ${g.revisi || 0} · ${esc(g.status || "")}</span></div>
+      <div class="gpx-top">
+        <div class="gpx-banner">GP calculation</div>
+        <div class="gpx-f">
+          ${fv("Name Customer", g.customer, 1)}${fv("Project Code", g.project_code)}${fv("Tanggal Approval GP", fd(g.tgl_signed), 1)}
+          ${fv("Description", g.deskripsi)}${fv("Termin", g.termin)}${fv("Tanggal Revisi GP", fd(g.tgl_revisi))}
+          ${fv("Kurs IDR USD", g.kurs ? nf.format(g.kurs) : "")}${fv("Deadline", fd(g.deadline))}${fv("Sales", g.sales || g.kode, 1)}
+          ${fv("Bendera", g.bendera)}${fv("Wapu/Non Wapu", g.wapu)}${fv("NO PO/SPK", g.no_po, 1)}
+        </div>
       </div>
-      <div class="gpp-sign"><div class="gpp-sign-t">Approved By,</div>
+      <table class="gpp-t gpx-t"><colgroup><col style="width:3%"><col style="width:9%"><col style="width:19%"><col style="width:4%"><col span="6" style="width:8.6%"><col style="width:4.5%"><col style="width:4.5%"><col></colgroup><thead>
+        <tr><th rowspan="2">No</th><th rowspan="2">Search Desc.</th><th rowspan="2">Description</th><th rowspan="2">Qty</th><th colspan="2">Harga Jual</th><th colspan="2">HPP (Estimate)</th><th colspan="2">Laba Kotor (GP)</th><th colspan="2">%GP</th><th rowspan="2">Note</th></tr>
+        <tr><th>Unit</th><th>Sub-total</th><th>Unit</th><th>Sub-total</th><th>Unit</th><th>Sub-total</th><th>Unit</th><th>to Total</th></tr></thead>
+        <tbody>${rows.join("")}
+          <tr class="b"><td colspan="5" class="c">Total Packages ( DPP )</td><td class="n">Rp ${rp(r.dpp)}</td><td></td><td class="n">Rp ${rp(r.hppT)}</td><td></td><td class="n">Rp ${rp(r.gp)}</td><td class="c">${pct(r.gpPct)}</td><td colspan="2"></td></tr>
+          <tr class="b"><td colspan="5" class="c">Total +Ppn ${nf1.format(ppnP * 100)}%</td><td class="n">Rp ${rp(r.dpp * (1 + ppnP))}</td><td></td><td class="n">Rp ${rp(r.hppT * (1 + ppnP))}</td><td colspan="5"></td></tr>
+        </tbody></table>
+      <div class="gpx-bottom">
+        <div class="gpx-res"><h4>Resume ratios Net GP to</h4>
+          <div><span>Sales</span><i>:</i><b>${pct(r.netPct)}</b></div>
+          <div><span>COGS</span><i>:</i><b>${pct(r.rCogs)}</b></div>
+          <div><span>COGS + Operating exp.</span><i>:</i><b>${pct(r.rOpex)}</b></div>
+          <div><span>COGS + Operating exp.</span><i>:</i><b>${pct(r.rCof)}</b><em>inc. cost of fund ${nf1.format((+cfg.cost_of_fund || 0) * 100)}%</em></div></div>
+        <div class="gpx-ops">
+          <table>${ops.map(([k, v, x]) => `<tr><th>${k}${x ? `<i>${esc(x)}</i>` : ""}</th><td>${+v ? `Rp ${rp(v)}` : "Rp -"}</td></tr>`).join("")}</table>
+          <div class="gpx-tot"><span>Operational Cost, Total</span><b>Rp ${rp(r.ops)}</b></div>
+          <div class="gpx-tot net"><span>Laba Bersih Proyek / Net Profit Project</span><b>Rp ${rp(r.net)}</b></div>
+        </div>
+      </div>
+      <div class="gpx-sign"><div>Approved By,</div>
         <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(() => "<td></td>").join("")}</tr>
-        <tr class="n">${sign.map(([, v]) => `<td>${esc(v || "")} · tgl: ________</td>`).join("")}</tr></table></div>
-      <table class="gpp-fin"><tr><th>Diterima Finance</th><td>Nama: ______________________</td><td>Tanggal: ____________</td><td>Paraf:</td></tr></table>
-      <div class="gpp-foot"><span>Dicetak dari WM Admin · ${fmtDateTime(new Date().toISOString())} · ${esc(me()?.nama || "")}</span><span>${g.revisi ? `Revisi R${g.revisi} menggantikan versi sebelumnya` : "Revisi berikutnya dicetak dengan nomor -R1 dan wajib TTD ulang"}</span></div>
+        <tr>${sign.map(([, v]) => `<td>${esc(v || "")}</td>`).join("")}</tr></table></div>
+      <div class="gpp-foot"><span>Dicetak dari WM Admin · ${fmtDateTime(new Date().toISOString())} · ${esc(me()?.nama || "")}${cfg.item_tanggal ? ` · HPP per ${fmtDate(cfg.item_tanggal)}` : ""}</span><span>Diterima Finance: nama ____________ tgl ________ paraf ______</span></div>
     </div>`;
   }
 
