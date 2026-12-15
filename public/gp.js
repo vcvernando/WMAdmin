@@ -352,7 +352,14 @@
     const it = st.cfg?.item_tanggal, lt = st.cfg?.ledger_tanggal;
     const chip = (label, tgl) => { const d = daysSince(tgl + "T00:00:00"); return `<span class="gp-chip ${d > 14 ? "warn" : ""}">${label} per ${fmtDate(tgl)}${d > 14 ? ` · ${d} hari lalu, perlu diperbarui` : ""}</span>`; };
     if (!it) parts.push(`<span class="gp-chip warn">Belum ada item list (Unit Cost = HPP estimate).${isTim() ? "" : " Tim Admin perlu mengunggahnya."}</span>${isTim() ? `<button class="btn light sm" data-gact="unggah">Unggah sekarang</button>` : ""}`);
-    else parts.push(chip("HPP (Unit Cost item list)", it));
+    else {
+      const c = st.cfg, d = daysSince(it + "T00:00:00"), auto = /^auto/i.test(c.item_oleh || "");
+      const nx = new Date(); nx.setDate(nx.getDate() + ((8 - nx.getDay()) % 7 || (nx.getHours() < 11 ? 0 : 7)));
+      parts.push(`<span class="gp-chip gp-itemchip ${d > 7 ? "warn" : ""}" title="${esc(c.item_file || "")}">📄 HPP estimate pakai <b>Item List data ${fmtDate(it)}</b>${d > 7 ? ` · ${d} hari lalu` : ""}`
+        + `${c.item_file ? ` · <span class="gp-itemfile">${esc(c.item_file)}</span>` : ""}`
+        + `${c.item_oleh ? ` · ${auto ? "🤖 update otomatis" : `diunggah ${esc(c.item_oleh)}`}${c.item_diunggah_at ? ` ${fmtDateTime(c.item_diunggah_at)}` : ""}` : ""}`
+        + ` · otomatis berikutnya Senin ${fmtDate(`${nx.getFullYear()}-${String(nx.getMonth() + 1).padStart(2, "0")}-${String(nx.getDate()).padStart(2, "0")}`)} ±11.00</span>`);
+    }
     if (lt) parts.push(chip("Stok item ledger", lt));
     if (st.akses === "pembuat" && me()?.gp_kode) parts.push(`<span class="gp-chip">Menampilkan GP kode <strong>${esc(me().gp_kode)}</strong></span>`);
     if (!me()?.gp_kode && !isTim()) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di 👥 Kelola Akun &amp; Akses → kolom GP Calculation." : "Minta admin mengisinya di Kelola Akun &amp; Akses."}</span>`);
