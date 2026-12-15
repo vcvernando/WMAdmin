@@ -617,6 +617,7 @@
         <label>Wapu / Non Wapu<select name="wapu" ${dis}><option value="">–</option>${["Non Wapu", "Wapu"].map((x) => `<option${h.wapu === x ? " selected" : ""}>${x}</option>`).join("")}</select></label>
       </div>
       <datalist id="gpDlCust">${[...new Set(st.headers.map((x) => x.customer).filter(Boolean))].map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+      ${ed ? `<div class="gp-ppnmode" id="gpfPpn">${ppnToggle()}</div>` : ""}
       ${ed ? `<div class="gp-search"><span aria-hidden="true">🔍</span><input id="gpfSearch" type="search" autocomplete="off" placeholder="Cari barang dari Search Desc, deskripsi, atau No. Item, lalu Enter" aria-controls="gpfSugg" aria-expanded="false" /><ul class="gp-sugg" id="gpfSugg" role="listbox" hidden></ul></div>` : ""}
       <div class="table-wrap gp-lines-wrap"><table class="gp-lines" id="gpfLines"></table></div>
       <div class="gp-panels"><div class="gp-panel" id="gpfOps"></div><div class="gp-panel" id="gpfSum"></div></div>
@@ -634,6 +635,16 @@
 
   function katOptions(cur) {
     return `<option value="">– tanpa ongkir –</option>` + beratList().map((b, i) => `<option value="${i}"${+cur === i && cur != null ? " selected" : ""}>${esc(b.nama)}</option>`).join("");
+  }
+
+  // Harga jual diketik include / exclude PPN (disimpan tetap sebagai harga sebelum PPN = DPP)
+  const ppnF = () => 1 + (+st.cfg?.ppn_persen || 0);
+  const isIncl = () => (F && F.incl != null ? F.incl : localStorage.getItem("gpHargaIncl") === "1");
+  function ppnToggle() {
+    const inc = isIncl(), p = nf1.format((ppnF() - 1) * 100);
+    return `<span class="gp-ppn-l">Harga jual diketik:</span>
+      <div class="tabs gp-ppn-tabs" role="radiogroup"><button type="button" class="tab ${inc ? "" : "on"}" data-incl="0" aria-pressed="${!inc}">Exclude PPN (DPP)</button><button type="button" class="tab ${inc ? "on" : ""}" data-incl="1" aria-pressed="${inc}">Include PPN ${p}%</button></div>
+      <span class="hint">${inc ? `Angka yang diketik dibagi ${ppnF().toFixed(2).replace(".", ",")} → DPP. Perhitungan GP tetap pakai DPP.` : `Angka yang diketik = harga sebelum PPN.`}</span>`;
   }
 
   function renderLines() {
@@ -658,7 +669,8 @@
                : (l.kat_berat != null && beratList()[l.kat_berat] ? `<small class="muted">Ongkir: ${esc(beratList()[l.kat_berat].nama)}</small>` : "")}</td>
         <td class="num">${stok == null ? dash : stok > 0 ? nf.format(stok) : `<span class="badge b-orange">tanpa stok</span>`}</td>
         <td class="num">${ed ? `<input class="gp-num qty" type="number" min="0" step="1" data-li="${i}" data-lk="qty" value="${l.qty}" aria-label="Qty baris ${i + 1}" />` : nf.format(l.qty)}</td>
-        <td class="num">${ed ? `<input class="gp-num price${l.harga_jual ? "" : " need"}" type="number" min="0" step="1000" data-li="${i}" data-lk="harga_jual" value="${l.harga_jual}" aria-label="Harga jual baris ${i + 1}" />` : rp(l.harga_jual)}</td>
+        <td class="num">${ed ? `<input class="gp-num price${l.harga_jual ? "" : " need"}" type="number" min="0" step="1" data-li="${i}" data-lk="harga_jual" value="${l.harga_jual ? (isIncl() ? Math.round(l.harga_jual * ppnF()) : +(+l.harga_jual).toFixed(2)) : 0}" aria-label="Harga jual baris ${i + 1} ${isIncl() ? "include" : "exclude"} PPN" />
+          ${l.harga_jual ? `<span class="gp-ppn-hint">${isIncl() ? `= DPP ${rp(l.harga_jual)}` : `incl PPN ${rp(l.harga_jual * ppnF())}`}</span>` : ""}` : rp(l.harga_jual)}</td>
         <td class="num">${rp(sub)}</td>${hppCols}
         <td>${ed ? `<input class="gp-txt" data-li="${i}" data-lk="note" value="${esc(l.note || "")}" aria-label="Note baris ${i + 1}" />` : esc(l.note || "")}</td>
         <td>${ed ? `<button type="button" class="gp-del" data-ldel="${i}" aria-label="Hapus baris ${i + 1}">×</button>` : ""}</td>
@@ -810,6 +822,7 @@
       if (k === "note") l.note = t.value;
       else if (k === "kat_berat") l.kat_berat = t.value === "" ? null : +t.value;
       else if (k === "hpp") { l.hpp = t.value === "" ? null : Math.max(0, +t.value || 0); const ac = acuanOf(l.item_no); l.manual = !(ac && ac.src === "uc" && ac.hpp === l.hpp); l.src = ac && ac.hpp === l.hpp ? ac.src : "manual"; }
+      else if (k === "harga_jual") { const v = Math.max(0, +t.value || 0); l.harga_jual = isIncl() ? Math.round((v / ppnF()) * 100) / 100 : v; }
       else l[k] = Math.max(0, +t.value || 0);
       if (k !== "note") { readHeaderFields(); renderLines(); }
       return;
@@ -829,6 +842,8 @@
     }
   });
   $("#gpForm").addEventListener("click", (e) => {
+    const inc = e.target.closest("[data-incl]");
+    if (inc) { F.incl = inc.dataset.incl === "1"; localStorage.setItem("gpHargaIncl", F.incl ? "1" : "0"); $("#gpfPpn").innerHTML = ppnToggle(); renderLines(); return; }
     const del = e.target.closest("[data-ldel]");
     if (del) { readHeaderFields(); F.lines.splice(+del.dataset.ldel, 1); renderLines(); return; }
     const a = e.target.closest("[data-fact]")?.dataset.fact;

@@ -994,3 +994,9 @@ table.gpx-f th { overflow: visible; text-overflow: clip; }
 .gp-req .req { position: absolute; left: 92px; top: 0; }
 .gp-req-msg { position: absolute; left: 0; top: 100%; margin-top: 2px; white-space: nowrap; }
 .gp-req-msg { display: none !important; }
+/* Saklar harga include / exclude PPN */
+.gp-ppnmode { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 6px; }
+.gp-ppn-l { font-weight: 600; font-size: 12.5px; }
+.gp-ppn-tabs .tab { padding: 5px 12px; font-size: 12.5px; }
+.gp-ppn-tabs .tab.on { color: var(--brand); font-weight: 700; }
+.gp-ppn-hint { display: block; font-size: 10.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
