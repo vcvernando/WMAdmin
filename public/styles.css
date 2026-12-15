@@ -958,3 +958,5 @@ tr.bb-over td { background: #fff5f5; }
 .gpx-t tr.b td { background: #f2f2f2 !important; color: #000; }
 .gpx-tot { background: #f2f2f2 !important; color: #000; }
 .gpx-tot.net { background: #ddebf7 !important; color: #000; border-width: 1.5px; }
+.gp-itemchip { white-space: normal; line-height: 1.4; }
+.gp-itemfile { font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
