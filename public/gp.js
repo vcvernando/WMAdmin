@@ -33,7 +33,7 @@
     akses: null, boleh: false, passwordAda: false, terbuka: null, terkunci: null,
     cfg: null, kodes: [], items: [], itemMap: new Map(), hpp: new Map(),
     headers: [], lines: [], lineHpp: new Map(),
-    q: "", by: "", status: "", view: "aktif", kpi: "",
+    q: "", by: "", status: "", view: "aktif", kpi: "", tab: "list", sumPer: "", sumBasis: "selesai",
   };
   let lockTimer = null;
   const me = () => W.me();
@@ -52,8 +52,12 @@
   layout.innerHTML = `
     <main class="main">
       <div class="gp-banner no-print" id="gpBanner"></div>
+      <nav class="card bud-subnav no-print"><div class="tabs" id="gpTabs" role="tablist">
+        <button class="tab" data-gtab="list">🧮 GP berjalan</button><button class="tab" data-gtab="selesai">✅ GP selesai (di Finance)</button><button class="tab" data-gtab="sum">📊 Summary</button></div>
+        <div class="bud-subnav-r" id="gpSumCtl" hidden><label class="bud-snap">Periode <select id="gpSumPer"></select></label><label class="bud-snap">Hitung <select id="gpSumBasis"><option value="selesai">GP selesai saja</option><option value="semua">Semua GP (kecuali batal)</option></select></label></div></nav>
+      <section class="gp-sum" id="gpSum" hidden></section>
       <section class="kpis gp-kpis" id="gpKpis"></section>
-      <section class="card filters no-print">
+      <section class="card filters no-print" id="gpFilters">
         <div class="filter-row gp-filter-row">
           <label class="search"><span aria-hidden="true">🔍</span><input id="gpQ" type="search" placeholder="Cari No GP, customer, project, PO, item…" autocomplete="off" /></label>
           <select id="gpView" title="Tampilan">
@@ -63,9 +67,9 @@
           <select id="gpBy" title="Pembuat"></select>
         </div>
       </section>
-      <section class="card flow grow">
+      <section class="card flow grow" id="gpListCard">
         <header class="card-head">
-          <h3>🧮 Daftar GP <span class="count" id="gpCount"></span></h3>
+          <h3 id="gpListTitle">🧮 Daftar GP <span class="count" id="gpCount"></span></h3>
           <div class="legend"><span class="hint">Klik baris untuk membuka GP · ⚠ = tertahan terlalu lama di satu status</span></div>
         </header>
         <div class="tab-pane">
@@ -375,6 +379,15 @@
     }
     renderBanner();
     const all = st.headers.map(enrich);
+    $$("#gpTabs [data-gtab]").forEach((b) => b.classList.toggle("on", b.dataset.gtab === st.tab));
+    const sum = st.tab === "sum";
+    $("#gpSum").hidden = !sum; $("#gpSumCtl").hidden = !sum;
+    $("#gpKpis").hidden = sum || st.tab === "selesai"; $("#gpFilters").hidden = sum; $("#gpListCard").hidden = sum;
+    if (sum) return renderSummary(all);
+    if (st.tab === "selesai") { st.kpi = ""; st.view = "selesai"; }
+    else if (st.view === "selesai") st.view = "aktif";
+    $("#gpView").hidden = st.tab === "selesai";
+    $("#gpListTitle").firstChild.textContent = st.tab === "selesai" ? "✅ GP selesai · sudah diserahkan ke Finance " : "🧮 Daftar GP ";
     const kpis = KPI.filter((x) => !x.hpp || seeHpp());
     if (!kpis.some((x) => x.k === st.kpi)) st.kpi = "";
     $("#gpKpis").innerHTML = kpis.map((x) => `<button class="kpi ${st.kpi === x.k ? "active" : ""}" data-gkpi="${x.k}" style="--accent:${x.accent}">
@@ -414,10 +427,38 @@
       ${see ? `<td class="num">${net}</td>` : ""}
       <td><span class="badge ${STATUS[g.status]}">${esc(g.status)}</span></td>
       <td>${ttdChips(g)}</td>
-      <td>${g.tgl_serah_finance ? `${short(g.tgl_serah_finance)}<span class="ell sub2">${esc(g.penerima_finance || "")}</span>` : dash}</td>
+      <td>${g.tgl_serah_finance ? `<span class="gp-done">✔ ${short(g.tgl_serah_finance)}</span><span class="ell sub2">${esc(g.penerima_finance || "")}</span>`
+        : isTim() && ["Dicetak", "Proses TTD", "Signed"].includes(g.status) ? `<label class="gp-serah" title="Centang bila dokumen fisik sudah diserahkan ke Finance"><input type="checkbox" data-serah="${g.id}" /> Diserahkan</label>` : dash}</td>
       <td>${g.late ? `<span class="gp-late">⚠ ${g.umur} hari ${LATE_TXT[g.status]}</span>` : ""}</td>
     </tr>`;
   }
+  // ---------- Summary ----------
+  const BLN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const perOf = (g) => (g.tgl_serah_finance || g.tgl_cetak || g.created_at || "").slice(0, 7);
+  const perLbl = (p) => (p.length === 7 ? `${BLN[+p.slice(5) - 1]} ${p.slice(0, 4)}` : p.length === 4 ? `Tahun ${p}` : "Semua periode");
+  function renderSummary(all) {
+    const base = all.filter((g) => (st.sumBasis === "selesai" ? g.status === "Diserahkan Finance" : g.status !== "Batal"));
+    const pers = [...new Set(base.map(perOf).filter(Boolean))].sort().reverse();
+    const years = [...new Set(pers.map((p) => p.slice(0, 4)))];
+    if (st.sumPer && ![...pers, ...years].includes(st.sumPer)) st.sumPer = "";
+    $("#gpSumPer").innerHTML = `<option value="">Semua periode</option>${years.map((y) => `<option value="${y}">Tahun ${y}</option>`).join("")}${pers.map((p) => `<option value="${p}">${perLbl(p)}</option>`).join("")}`;
+    $("#gpSumPer").value = st.sumPer; $("#gpSumBasis").value = st.sumBasis;
+    const rows = base.filter((g) => !st.sumPer || perOf(g).startsWith(st.sumPer));
+    const see = seeHpp();
+    const tot = (xs) => xs.reduce((a, g) => ({ n: a.n + 1, dpp: a.dpp + (g.r.dpp || 0), hpp: a.hpp + (g.r.hppT || 0), gp: a.gp + (g.r.gp || 0), net: a.net + (g.r.net || 0), ceo: a.ceo + (g.r.ceo ? 1 : 0) }), { n: 0, dpp: 0, hpp: 0, gp: 0, net: 0, ceo: 0 });
+    const T = tot(rows);
+    const grp = (key) => { const m = new Map(); rows.forEach((g) => { const k = key(g) || "–"; if (!m.has(k)) m.set(k, []); m.get(k).push(g); }); return [...m].map(([k, xs]) => [k, tot(xs)]).sort((a, b) => b[1].dpp - a[1].dpp); };
+    const tbl = (title, label, data, lim = 15) => `<section class="card flow"><header class="card-head"><h3>${title}</h3></header><div class="table-wrap"><table class="listing gp-sumt"><thead><tr><th>${label}</th><th class="num">GP</th><th class="num">DPP (Rp)</th>${see ? `<th class="num">Laba kotor</th><th class="num">Laba bersih</th><th class="num">% bersih</th>` : ""}</tr></thead><tbody>${data.slice(0, lim).map(([k, t]) => `<tr><td>${esc(k)}</td><td class="num">${t.n}</td><td class="num">${rp(t.dpp)}</td>${see ? `<td class="num">${rp(t.gp)}</td><td class="num">${rp(t.net)}</td><td class="num">${t.dpp ? pct(t.net / t.dpp) : "–"}</td>` : ""}</tr>`).join("")}</tbody></table></div></section>`;
+    const rs = (v) => (Math.abs(v) >= 1e9 ? `${nf1.format(v / 1e9)} M` : Math.abs(v) >= 1e6 ? `${nf1.format(v / 1e6)} jt` : rp(v));
+    const kp = (l, v, a) => `<div class="kpi" style="--accent:${a}"><div class="label">${l}</div><div class="value">${v}</div></div>`;
+    const proses = all.filter((g) => ["Dicetak", "Proses TTD", "Signed"].includes(g.status)).length;
+    $("#gpSum").innerHTML = `<div class="kpis gp-kpis">${kp(`Jumlah GP (${perLbl(st.sumPer)})`, nf.format(T.n), "#1f5eff")}${kp("Total DPP", `Rp ${rs(T.dpp)}`, "#1f5eff")}
+        ${see ? kp("Laba kotor", `Rp ${rs(T.gp)} · ${T.dpp ? pct(T.gp / T.dpp) : "–"}`, "#1e8e4f") + kp("Laba bersih", `Rp ${rs(T.net)} · ${T.dpp ? pct(T.net / T.dpp) : "–"}`, "#1e8e4f") + kp("Laba bersih < batas (CEO)", T.ceo, "#c62828")
+          : kp("Laba", "🔒 buka HPP", "#5f6b7a")}${kp("Dicetak, belum ke Finance", proses, "#d9730d")}</div>
+      <div class="gp-sum-grid">${tbl("📅 Per bulan", "Bulan", grp(perOf).sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([k, t]) => [perLbl(k), t]), 24)}${tbl("👤 Per pembuat / sales", "Kode", grp((g) => g.kode))}
+        ${tbl("🏢 Top customer", "Customer", grp((g) => g.customer))}${tbl("📁 Per project code", "Project", grp((g) => g.project_code))}</div>`;
+  }
+
   function fillSelect(sel, values, allLabel, cur) {
     $(sel).innerHTML = `<option value="">${allLabel}</option>` + values.map((v) => `<option${v === cur ? " selected" : ""}>${esc(v)}</option>`).join("");
   }
@@ -568,7 +609,7 @@
         <label class="gp-picbaru" ${h.kode === "__baru" ? "" : "hidden"}>Nama PIC baru<input name="pic_nama" value="${esc(h.pic_nama || "")}" /></label>` : ""}
         ${!F.id ? `<label>No. GP <span class="hint">otomatis · bisa diubah</span><input name="no_gp_baru" value="${esc(h.no_gp_baru || "")}" placeholder="GP-${esc(h.kode && h.kode !== "__baru" ? h.kode : "KODE")}-${new Date().getFullYear()}-…" autocomplete="off" style="text-transform:uppercase" /></label>` : ""}
         <label class="span2">Name Customer<input name="customer" value="${v("customer")}" ${dis} list="gpDlCust" autocomplete="off" /></label>
-        <label>Project Code<input name="project_code" value="${v("project_code")}" ${dis} /></label>
+        <label class="gp-req">Project Code <span class="req">* wajib</span><input name="project_code" value="${v("project_code")}" ${dis} required placeholder="⚠ wajib diisi" class="${(F.h.project_code || "").trim() ? "" : "gp-miss"}" /><span class="gp-req-msg" ${(F.h.project_code || "").trim() ? "hidden" : ""}>⚠ Project Code belum diisi</span></label>
         <label>No PO / SPK<input name="no_po" value="${v("no_po")}" ${dis} /></label>
         <label class="span2">Description<input name="deskripsi" value="${v("deskripsi")}" ${dis} /></label>
         <label>Termin<input name="termin" value="${v("termin")}" ${dis} placeholder="mis. TOP 30 hari" /></label>
@@ -703,9 +744,9 @@
         <p class="hint">Dicetak ${h.tgl_cetak ? fmtDateTime(h.tgl_cetak) : "–"}${h.tgl_signed ? ` · Signed ${fmtDate(h.tgl_signed)}` : ""}</p></div>
       <div><h3>Serah ke Finance</h3>
         ${h.status === "Diserahkan Finance" ? `<p>Diserahkan ${fmtDate(h.tgl_serah_finance)} · diterima <strong>${esc(h.penerima_finance)}</strong></p>`
-          : tim && h.status === "Signed" ? `<div class="gp-ttd-grid"><label>Tanggal<input type="date" name="serah_tgl" value="${isoToday()}" /></label><label class="span2">Penerima di Finance<input name="serah_penerima" placeholder="nama penerima" /></label></div>
-            <button type="button" class="btn primary" data-fact="serah">Tandai diserahkan ke Finance</button>`
-          : `<p class="hint">Bisa diisi setelah tanda tangan lengkap (Signed).</p>`}</div></div>`;
+          : tim ? `<div class="gp-ttd-grid"><label>Tanggal<input type="date" name="serah_tgl" value="${isoToday()}" /></label><label class="span2">Penerima di Finance <span class="hint">(opsional)</span><input name="serah_penerima" placeholder="Tim Finance" /></label></div>
+            <button type="button" class="btn primary" data-fact="serah">✔ Sudah diserahkan ke Finance</button>`
+          : `<p class="hint">Dicatat Tim Admin setelah dokumen fisik diserahkan ke Finance.</p>`}</div></div>`;
   }
 
   function renderFoot() {
@@ -740,6 +781,12 @@
     }
   }
 
+  $("#gpForm").addEventListener("input", (e) => {
+    if (e.target.name !== "project_code") return;
+    const ok = !!e.target.value.trim();
+    e.target.classList.toggle("gp-miss", !ok);
+    const m = e.target.parentElement.querySelector(".gp-req-msg"); if (m) m.hidden = ok;
+  });
   $("#gpForm").addEventListener("change", (e) => {
     const t = e.target;
     if ((t.name === "kode" || t.name === "pic_kode") && !F.id) {
@@ -863,6 +910,11 @@
     fmsg("");
     if (st.boleh && !seeHpp()) return fmsg("HPP terkunci. Klik Buka HPP dulu, lalu simpan.");
     if (!F.id && F.h.kode === "__baru" && (!/^[A-Za-z]{2,5}$/.test((F.h.pic_kode || "").trim()) || !(F.h.pic_nama || "").trim())) return fmsg("Isi kode PIC baru (2–5 huruf) dan namanya.");
+    if (!(F.h.project_code || "").trim()) {
+      $("#gpForm").elements.project_code?.focus();
+      if (ajukan || andCetak || (F.id && F.h.status !== "Draft")) return fmsg("⚠ Project Code wajib diisi sebelum GP diajukan / dicetak.");
+      if (!confirm("Project Code masih kosong (wajib diisi sebelum GP diajukan). Tetap simpan sebagai draft?")) return;
+    }
     if (!F.lines.length && (ajukan || andCetak)) return fmsg("Tambahkan minimal 1 barang.");
     if (ajukan && F.lines.some((l) => !(+l.harga_jual > 0))) return fmsg("Isi harga jual semua barang sebelum mengajukan.");
     if (andCetak && F.lines.some((l) => l.hpp == null)) return fmsg("Lengkapi HPP semua barang sebelum mencetak.");
@@ -922,7 +974,6 @@
   async function serah() {
     const f = $("#gpForm").elements;
     const penerima = f.serah_penerima.value.trim();
-    if (!penerima) return fmsg("Isi nama penerima di Finance.");
     busy(true);
     const { error } = await sb.rpc("gp_aksi", { p_id: F.id, p_aksi: "serah", p_data: { tanggal: f.serah_tgl.value, penerima } });
     busy(false);
@@ -1021,7 +1072,7 @@
     const lines = [...g.lines].sort((a, b) => a.urut - b.urut);
     const fd = (d) => (d ? fmtDate(d) : "");
     const ppnP = +cfg.ppn_persen || 0;
-    const fv = (k, v, hl) => `<div class="gpf"><span>${k} :</span><b class="${hl ? "hl" : ""}">${esc(v || "")}</b></div>`;
+    const fv = (k, v, hl) => `<th>${k}</th><td class="${hl ? "hl" : ""}">${esc(v || "")}</td>`;
     const kirimX = [g.tujuan ? `${g.tujuan}${g.berat_ditagih && !g.ongkir_manual ? `, ${nf.format(g.berat_ditagih)} kg` : ""}` : "", g.ongkir_pembeli ? `ditanggung pembeli, Rp ${rp(g.biaya_kirim)} tidak dihitung` : ""].filter(Boolean).join(" · ");
     const ops = [["Biaya pengiriman", g.ongkir_pembeli ? 0 : g.biaya_kirim, kirimX], ["Packing kayu", g.biaya_packing], ["Asuransi", g.biaya_asuransi],
       ["Cadangan insentive", g.biaya_insentif], ["Instalasi & teknisi", g.biaya_instalasi], ["Biaya lain-lain", g.biaya_lain]]
@@ -1041,19 +1092,19 @@
         <span>Revisi ${g.revisi || 0} · ${esc(g.status || "")}</span></div>
       <div class="gpx-top">
         <div class="gpx-banner">GP calculation</div>
-        <div class="gpx-f">
-          ${fv("Name Customer", g.customer, 1)}${fv("Project Code", g.project_code)}${fv("Tanggal Approval GP", fd(g.tgl_signed), 1)}
-          ${fv("Description", g.deskripsi)}${fv("Termin", g.termin)}${fv("Tanggal Revisi GP", fd(g.tgl_revisi))}
-          ${fv("Kurs IDR USD", g.kurs ? nf.format(g.kurs) : "")}${fv("Deadline", fd(g.deadline))}${fv("Sales", g.sales || g.kode, 1)}
-          ${fv("Bendera", g.bendera)}${fv("Wapu/Non Wapu", g.wapu)}${fv("NO PO/SPK", g.no_po, 1)}
-        </div>
+        <table class="gpx-f"><colgroup><col style="width:13%"><col style="width:18%"><col style="width:14%"><col style="width:16%"><col style="width:18%"><col style="width:21%"></colgroup>
+          <tr>${fv("Name Customer", g.customer, 1)}${fv("Project Code", g.project_code)}${fv("Tanggal Approval GP", fd(g.tgl_signed), 1)}</tr>
+          <tr>${fv("Description", g.deskripsi)}${fv("Termin", g.termin)}${fv("Tanggal Revisi GP", fd(g.tgl_revisi))}</tr>
+          <tr>${fv("Kurs IDR USD", g.kurs ? nf.format(g.kurs) : "")}${fv("Deadline", fd(g.deadline))}${fv("Sales", g.sales || g.kode, 1)}</tr>
+          <tr>${fv("Bendera", g.bendera)}${fv("Wapu/Non Wapu", g.wapu)}${fv("NO PO/SPK", g.no_po, 1)}</tr>
+        </table>
       </div>
       <table class="gpp-t gpx-t"><colgroup><col style="width:3%"><col style="width:9%"><col style="width:19%"><col style="width:4%"><col span="6" style="width:8.6%"><col style="width:4.5%"><col style="width:4.5%"><col></colgroup><thead>
         <tr><th rowspan="2">No</th><th rowspan="2">Search Desc.</th><th rowspan="2">Description</th><th rowspan="2">Qty</th><th colspan="2">Harga Jual</th><th colspan="2">HPP (Estimate)</th><th colspan="2">Laba Kotor (GP)</th><th colspan="2">%GP</th><th rowspan="2">Note</th></tr>
         <tr><th>Unit</th><th>Sub-total</th><th>Unit</th><th>Sub-total</th><th>Unit</th><th>Sub-total</th><th>Unit</th><th>to Total</th></tr></thead>
         <tbody>${rows.join("")}
-          <tr class="b"><td colspan="5" class="c">Total Packages ( DPP )</td><td class="n">Rp ${rp(r.dpp)}</td><td></td><td class="n">Rp ${rp(r.hppT)}</td><td></td><td class="n">Rp ${rp(r.gp)}</td><td class="c">${pct(r.gpPct)}</td><td colspan="2"></td></tr>
-          <tr class="b"><td colspan="5" class="c">Total +Ppn ${nf1.format(ppnP * 100)}%</td><td class="n">Rp ${rp(r.dpp * (1 + ppnP))}</td><td></td><td class="n">Rp ${rp(r.hppT * (1 + ppnP))}</td><td colspan="5"></td></tr>
+          <tr class="b"><td colspan="5" class="c">Total Packages ( DPP )</td><td class="n rp"><span>Rp</span><span>${rp(r.dpp)}</span></td><td></td><td class="n rp"><span>Rp</span><span>${rp(r.hppT)}</span></td><td></td><td class="n rp"><span>Rp</span><span>${rp(r.gp)}</span></td><td class="c">${pct(r.gpPct)}</td><td colspan="2"></td></tr>
+          <tr class="b"><td colspan="5" class="c">Total +Ppn ${nf1.format(ppnP * 100)}%</td><td class="n rp"><span>Rp</span><span>${rp(r.dpp * (1 + ppnP))}</span></td><td></td><td class="n rp"><span>Rp</span><span>${rp(r.hppT * (1 + ppnP))}</span></td><td colspan="5"></td></tr>
         </tbody></table>
       <div class="gpx-bottom">
         <div class="gpx-res"><h4>Resume ratios Net GP to</h4>
@@ -1062,9 +1113,9 @@
           <div><span>COGS + Operating exp.</span><i>:</i><b>${pct(r.rOpex)}</b></div>
           <div><span>COGS + Operating exp.</span><i>:</i><b>${pct(r.rCof)}</b><em>inc. cost of fund ${nf1.format((+cfg.cost_of_fund || 0) * 100)}%</em></div></div>
         <div class="gpx-ops">
-          <table>${ops.map(([k, v, x]) => `<tr><th>${k}${x ? `<i>${esc(x)}</i>` : ""}</th><td>${+v ? `Rp ${rp(v)}` : "Rp -"}</td></tr>`).join("")}</table>
-          <div class="gpx-tot"><span>Operational Cost, Total</span><b>Rp ${rp(r.ops)}</b></div>
-          <div class="gpx-tot net"><span>Laba Bersih Proyek / Net Profit Project</span><b>Rp ${rp(r.net)}</b></div>
+          <table>${ops.map(([k, v, x]) => `<tr><th>${k}${x ? `<i>${esc(x)}</i>` : ""}</th><td class="rp"><span>Rp</span><span>${+v ? rp(v) : "-"}</span></td></tr>`).join("")}</table>
+          <div class="gpx-tot"><span>Operational Cost, Total</span><b class="rp"><span>Rp</span><span>${rp(r.ops)}</span></b></div>
+          <div class="gpx-tot net"><span>Laba Bersih Proyek / Net Profit Project</span><b class="rp"><span>Rp</span><span>${rp(r.net)}</span></b></div>
         </div>
       </div>
       <div class="gpx-sign"><div>Approved By,</div>
@@ -1413,9 +1464,25 @@
   let qt;
   $("#gpQ").addEventListener("input", (e) => { clearTimeout(qt); qt = setTimeout(() => { st.q = e.target.value; render(); }, 150); });
   $("#gpView").addEventListener("change", (e) => { st.view = e.target.value; render(); });
+  $("#gpTabs").addEventListener("click", (e) => { const t = e.target.closest("[data-gtab]")?.dataset.gtab; if (t) { st.tab = t; render(); } });
+  $("#gpSumPer").addEventListener("change", (e) => { st.sumPer = e.target.value; render(); });
+  $("#gpSumBasis").addEventListener("change", (e) => { st.sumBasis = e.target.value; render(); });
   $("#gpStatus").addEventListener("change", (e) => { st.status = e.target.value; render(); });
   $("#gpBy").addEventListener("change", (e) => { st.by = e.target.value; render(); });
-  $("#gpTable").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-gid]"); if (tr) openForm(+tr.dataset.gid); });
+  $("#gpTable").addEventListener("click", (e) => {
+    if (e.target.closest(".gp-serah")) return;
+    const tr = e.target.closest("tr[data-gid]"); if (tr) openForm(+tr.dataset.gid);
+  });
+  $("#gpTable").addEventListener("change", async (e) => {
+    const cb = e.target.closest("[data-serah]"); if (!cb) return;
+    const g = st.headers.find((h) => h.id === +cb.dataset.serah);
+    if (!confirm(`Tandai GP ${g ? noGp(g) : ""} sudah diserahkan ke Finance hari ini?`)) { cb.checked = false; return; }
+    cb.disabled = true;
+    const { error } = await sb.rpc("gp_aksi", { p_id: +cb.dataset.serah, p_aksi: "serah", p_data: { tanggal: isoToday() } });
+    if (error) { cb.checked = false; cb.disabled = false; return toast(authError(error), "err"); }
+    toast("GP tercatat diserahkan ke Finance ✔");
+    load();
+  });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     for (const m of [mKeluar, mPrev, mBuka, mPass, mOngkir, mUnggah, mSet]) if (!m.hidden) { m.hidden = true; return; }

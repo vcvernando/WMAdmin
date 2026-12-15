@@ -960,3 +960,37 @@ tr.bb-over td { background: #fff5f5; }
 .gpx-tot.net { background: #ddebf7 !important; color: #000; border-width: 1.5px; }
 .gp-itemchip { white-space: normal; line-height: 1.4; }
 .gp-itemfile { font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+/* Cetak GP v2: header tabel sejajar, Rp rata */
+table.gpx-f { border-collapse: collapse; width: 100%; table-layout: fixed; align-self: center; }
+table.gpx-f th { width: 12%; text-align: right; font-weight: 400; padding: 2px 5px 2px 0; white-space: nowrap; background: none; color: #111; position: static; border: 0; }
+table.gpx-f td { width: 21%; padding: 2px 5px; font-weight: 600; border-bottom: 1px solid #bbb; height: 15px; }
+table.gpx-f td.hl { background: #ffff00 !important; border: 1px solid #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+table.gpx-f th + td + th { padding-left: 14px; }
+.gpx .rp { display: flex; justify-content: space-between; gap: 6px; }
+.gpx td.rp { display: table-cell; }
+.gpx td.rp span:first-child { float: left; }
+.gpx td.rp span:last-child { float: right; }
+.gpx-ops td.rp { width: 34%; }
+.gpx-tot .rp { min-width: 34%; }
+table.gpx-f th, table.gpx-f td { width: auto; font-size: 9.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gpx-ops td.rp { width: 130px; }
+.gpx-tot .rp { min-width: 0; width: 130px; flex: none; }
+table.gpx-f { display: table; }
+table.gpx-f th { overflow: visible; text-overflow: clip; }
+.gpx-top { grid-template-columns: 24% 1fr; }
+/* GP: project code wajib, ceklis serah, summary */
+.gp-req .req { color: var(--red, #c62828); font-weight: 600; font-size: 11px; }
+.gp-req input.gp-miss { border-color: var(--red, #c62828) !important; background: #fff5f5; }
+.gp-req-msg { color: var(--red, #c62828); font-size: 11.5px; font-weight: 600; }
+.gp-serah { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; font-weight: 600; color: var(--brand); cursor: pointer; white-space: nowrap; }
+.gp-serah input { width: 16px; height: 16px; cursor: pointer; }
+.gp-done { color: var(--green, #1e8e4f); font-weight: 600; }
+.gp-sum { display: grid; gap: 10px; }
+.gp-sum-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.gp-sumt td, .gp-sumt th { font-size: 12.5px; }
+@media (max-width: 1100px) { .gp-sum-grid { grid-template-columns: minmax(0, 1fr); } }
+.gp-layout .main { overflow-y: auto; }
+.gp-req { position: relative; }
+.gp-req .req { position: absolute; left: 92px; top: 0; }
+.gp-req-msg { position: absolute; left: 0; top: 100%; margin-top: 2px; white-space: nowrap; }
+.gp-req-msg { display: none !important; }
