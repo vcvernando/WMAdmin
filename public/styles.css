@@ -917,3 +917,44 @@ tr.bb-over td { background: #fff5f5; }
 .rv-sumt tfoot th { border-top: 2px solid var(--line, #e5e7eb); }
 .rv-notes { padding: 0 14px 12px; font-size: 13px; line-height: 1.5; max-height: 460px; overflow: auto; }
 .rv-notes h4 { margin: 10px 0 4px; font-size: 13px; } .rv-notes p { margin: 0 0 6px; }
+/* Reval/Budget: area utama bisa di-scroll saat konten lebih tinggi dari layar */
+.bud-main { overflow-y: auto; }
+.bud-main > * { flex-shrink: 0; }
+.bud-main > .grow, .bud-main > .bud-pane.card { flex-shrink: 1; min-height: 460px; }
+/* Cetakan GP model Form GP Excel */
+.gpx { gap: 6px; font-size: 9.5px; }
+.gpx-no { display: flex; gap: 6px; align-items: baseline; font: 700 14px Inter, Arial, sans-serif; }
+.gpx-no span { margin-left: auto; font: 400 8.5px Inter, Arial, sans-serif; color: #666; }
+.gpx-top { display: grid; grid-template-columns: 30% 1fr; gap: 14px; align-items: stretch; }
+.gpx-banner { background: #595959 !important; color: #fff; font: 700 22px Inter, Arial, sans-serif; display: grid; place-items: center; min-height: 46px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.gpx-f { display: grid; grid-template-columns: 1fr 1fr 1.15fr; gap: 3px 12px; align-content: center; }
+.gpf { display: grid; grid-template-columns: auto 1fr; gap: 5px; align-items: center; }
+.gpf span { white-space: nowrap; }
+.gpf b { font-weight: 600; min-height: 13px; padding: 0 4px; border-bottom: 1px solid #bbb; }
+.gpf b.hl { background: #ffff00 !important; border: 1px solid #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.gpx-t { table-layout: fixed; }
+.gpx-t th, .gpx-t td { border-color: #111; }
+.gpx-t th, .gpx-t tr.b td { background: #c0c0c0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.gpx-t tr.e td { height: 14px; }
+.gpx-bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 4px; }
+.gpx-res h4 { margin: 0 0 4px; font-size: 10.5px; }
+.gpx-res div { display: grid; grid-template-columns: 150px 10px 50px 1fr; gap: 4px; padding: 1px 0 1px 24px; }
+.gpx-res span { text-align: right; } .gpx-res i { font-style: normal; text-align: center; } .gpx-res em { font-style: normal; color: #555; }
+.gpx-ops table { width: 100%; border-collapse: collapse; }
+.gpx-ops th { text-align: right; font-weight: 700; padding: 1px 8px; border: 0; background: none; color: #111; position: static; }
+.gpx-ops th i { display: block; font: 400 8px Inter, Arial, sans-serif; color: #555; }
+.gpx-ops td { text-align: right; width: 40%; padding: 1px 4px; border: 0; font-variant-numeric: tabular-nums; }
+.gpx-tot { display: flex; justify-content: space-between; border: 1px solid #111; background: #969696 !important; padding: 3px 6px; font-weight: 700; margin-top: 3px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.gpx-tot.net { background: #366092 !important; color: #fff; margin-top: 0; }
+.gpx-sign { display: grid; grid-template-columns: 1fr auto; gap: 4px; justify-items: end; }
+.gpx-sign > div { grid-column: 1 / -1; justify-self: end; width: 420px; }
+.gpx-sign table { width: 420px; border-collapse: collapse; grid-column: 1 / -1; }
+.gpx-sign th, .gpx-sign td { border: 1px solid #111; text-align: center; padding: 3px; font-weight: 400; background: none; color: #111; position: static; }
+.gpx-sign tr.s td { height: 54px; }
+.gpx-t th, .gpx-t td, .gpx-ops th, .gpx-ops td, .gpx-sign th, .gpx-sign td { font-size: 9px; line-height: 1.3; }
+.gpx-t th { font-weight: 700; padding: 2px 3px; }
+.gpx-ops td, .gpx-ops th { padding: 2px 6px; }
+/* Baris/kotak total: latar terang supaya jelas saat dicetak */
+.gpx-t tr.b td { background: #f2f2f2 !important; color: #000; }
+.gpx-tot { background: #f2f2f2 !important; color: #000; }
+.gpx-tot.net { background: #ddebf7 !important; color: #000; border-width: 1.5px; }
