@@ -39,6 +39,8 @@
   const me = () => W.me();
   const isAdmin = () => me()?.role === "admin";
   const isTim = () => st.akses === "tim_admin";
+  // izin per kemampuan (gp_izin_saya): admin bisa atur per akun di Kelola Akun & Akses
+  const can = (k) => (st.izin ? !!st.izin[k] : isTim());
   const seeHpp = () => st.boleh && !!st.terbuka && st.terbuka > new Date();
   const noGp = (h) => (h.revisi ? `${h.no_gp}-R${h.revisi}` : h.no_gp);
 
@@ -52,6 +54,7 @@
   layout.innerHTML = `
     <main class="main">
       <div class="gp-banner no-print" id="gpBanner"></div>
+      <section class="card gp-notif no-print" id="gpNotif" hidden></section>
       <nav class="card bud-subnav no-print"><div class="tabs" id="gpTabs" role="tablist">
         <button class="tab" data-gtab="list">🧮 GP berjalan</button><button class="tab" data-gtab="selesai">✅ GP selesai (di Finance)</button><button class="tab" data-gtab="sum">📊 Summary</button></div>
         <div class="bud-subnav-r" id="gpSumCtl" hidden><label class="bud-snap">Periode <select id="gpSumPer"></select></label><label class="bud-snap">Hitung <select id="gpSumBasis"><option value="selesai">GP selesai saja</option><option value="semua">Semua GP (kecuali batal)</option></select></label></div></nav>
@@ -172,6 +175,7 @@
     if (error) throw error;
     st.akses = data.akses || null;
     st.boleh = !!data.boleh;
+    st.izin = data.izin || null;
     st.passwordAda = !!data.password_ada;
     st.terbuka = data.terbuka_sampai ? new Date(data.terbuka_sampai) : null;
     st.terkunci = data.terkunci_sampai ? new Date(data.terkunci_sampai) : null;
@@ -204,7 +208,7 @@
       st.itemMap = new Map(items.map((i) => [i.no, i]));
       // Pembuat hanya melihat GP dengan kode sales-nya; Tim Admin melihat semua
       const kodeSaya = me()?.gp_kode;
-      st.headers = st.akses === "pembuat" ? headers.filter((h) => h.kode === kodeSaya) : headers;
+      st.headers = !can("semua_gp") ? headers.filter((h) => h.kode === kodeSaya) : headers;
       const ids = new Set(st.headers.map((h) => h.id));
       st.lines = lines.filter((l) => ids.has(l.gp_id));
       await loadHpp();
@@ -365,8 +369,9 @@
         + ` · otomatis berikutnya Senin ${fmtDate(`${nx.getFullYear()}-${String(nx.getMonth() + 1).padStart(2, "0")}-${String(nx.getDate()).padStart(2, "0")}`)} ±11.00</span>`);
     }
     if (lt) parts.push(chip("Stok item ledger", lt));
-    if (st.akses === "pembuat" && me()?.gp_kode) parts.push(`<span class="gp-chip">Menampilkan GP kode <strong>${esc(me().gp_kode)}</strong></span>`);
-    if (!me()?.gp_kode && !isTim()) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di 👥 Kelola Akun &amp; Akses → kolom GP Calculation." : "Minta admin mengisinya di Kelola Akun &amp; Akses."}</span>`);
+    if (st.akses === "finance") parts.push(`<span class="gp-chip">👁 Akses Finance: hanya melihat GP</span>`);
+    if (!can("semua_gp") && me()?.gp_kode) parts.push(`<span class="gp-chip">Menampilkan GP kode <strong>${esc(me().gp_kode)}</strong></span>`);
+    if (!me()?.gp_kode && !isTim() && can("buat")) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di 👥 Kelola Akun &amp; Akses → kolom GP Calculation." : "Minta admin mengisinya di Kelola Akun &amp; Akses."}</span>`);
     $("#gpBanner").innerHTML = parts.join("");
   }
 
@@ -394,7 +399,7 @@
       <div class="label">${x.label}</div><div class="value">${all.filter(x.f).length}</div></button>`).join("");
     const kodes = [...new Set(st.headers.map((h) => h.kode))].sort();
     fillSelect("#gpBy", kodes, "Semua pembuat", st.by);
-    $("#gpBy").hidden = st.akses === "pembuat";
+    $("#gpBy").hidden = !can("semua_gp");
     fillSelect("#gpStatus", Object.keys(STATUS), "Semua status", st.status);
     $("#gpView").value = st.view;
     $("#gpView").disabled = !!st.kpi;
@@ -428,7 +433,7 @@
       <td><span class="badge ${STATUS[g.status]}">${esc(g.status)}</span></td>
       <td>${ttdChips(g)}</td>
       <td>${g.tgl_serah_finance ? `<span class="gp-done">✔ ${short(g.tgl_serah_finance)}</span><span class="ell sub2">${esc(g.penerima_finance || "")}</span>`
-        : isTim() && ["Dicetak", "Proses TTD", "Signed"].includes(g.status) ? `<label class="gp-serah" title="Centang bila dokumen fisik sudah diserahkan ke Finance"><input type="checkbox" data-serah="${g.id}" /> Diserahkan</label>` : dash}</td>
+        : can("serah") && ["Dicetak", "Proses TTD", "Signed"].includes(g.status) ? `<label class="gp-serah" title="Centang bila dokumen fisik sudah diserahkan ke Finance"><input type="checkbox" data-serah="${g.id}" /> Diserahkan</label>` : dash}</td>
       <td>${g.late ? `<span class="gp-late">⚠ ${g.umur} hari ${LATE_TXT[g.status]}</span>` : ""}</td>
     </tr>`;
   }
@@ -466,8 +471,9 @@
   function applyActions() {
     $$("[data-tim]", actions).forEach((b) => (b.hidden = !isTim()));
     $$("[data-admin]", actions).forEach((b) => (b.hidden = !isAdmin()));
-    $('[data-gact="new"]', actions).hidden = !st.akses;
-    $('[data-gact="ongkir"]', actions).hidden = !st.akses;
+    $('[data-gact="new"]', actions).hidden = !st.akses || !can("buat");
+    $('[data-gact="ongkir"]', actions).hidden = !st.akses || !can("ongkir");
+    $('[data-gact="unggah"]', actions).hidden = !can("unggah");
     $('[data-gact="xlsx"]', actions).hidden = !st.akses;
   }
 
@@ -558,11 +564,13 @@
     if (!F) return false;
     const s = F.h.status;
     if (s === "Batal") return false;
-    if (!F.id) return isTim() || !!me()?.gp_kode;
-    if (isTim()) return true;
-    return (F.h.dibuat_oleh === me()?.id || (!!me()?.gp_kode && F.h.kode === me().gp_kode)) && s === "Draft";
+    if (!F.id) return can("buat") && (isTim() || !!me()?.gp_kode);
+    if (s !== "Draft") return can("ubah_setelah");
+    if (!can("ubah_draft")) return false;
+    if (isTim() || can("semua_gp") && can("ubah_setelah")) return true;
+    return F.h.dibuat_oleh === me()?.id || (!!me()?.gp_kode && F.h.kode === me().gp_kode);
   };
-  const hppEditable = (l) => seeHpp() && canEdit() && (isTim() || l.hpp == null || l.manual);
+  const hppEditable = (l) => seeHpp() && canEdit() && (can("ubah_setelah") || (can("hpp_manual") && (l.hpp == null || l.manual)));
   const formItems = () => F.lines.filter((l) => l.kat_berat != null && beratList()[l.kat_berat]).map((l) => ({ k: l.kat_berat, q: l.qty }));
 
   // biaya otomatis (kirim, packing, asuransi) mengikuti barang & tujuan
@@ -742,7 +750,7 @@
   function renderProses() {
     const h = F.h, box = $("#gpfProses");
     if (!F.id || !["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) { box.innerHTML = ""; return; }
-    const tim = isTim();
+    const tim = can("serah");
     const cfg = st.cfg;
     const d = (k) => esc(h[k] || "");
     const ttdEd = tim && h.status !== "Diserahkan Finance";
@@ -762,7 +770,7 @@
   }
 
   function renderFoot() {
-    const h = F.h, ed = canEdit(), tim = isTim();
+    const h = F.h, ed = canEdit(), tim = can("ubah_setelah");
     const own = h.dibuat_oleh === me()?.id || (!!me()?.gp_kode && h.kode === me().gp_kode);
     const btn = [];
     btn.push(`<button type="button" class="btn light" data-gclose>Tutup</button>`);
@@ -776,10 +784,10 @@
       } else {
         const rev = ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status);
         btn.push(`<button type="button" class="btn light" data-fact="simpan">${rev ? `Simpan revisi R${(h.revisi || 0) + 1}` : "Simpan"}</button>`);
-        btn.push(`<button type="button" class="btn primary" data-fact="cetak">${rev ? "Simpan revisi &amp; preview cetak" : "Simpan &amp; preview cetak"}</button>`);
+        if (can("cetak")) btn.push(`<button type="button" class="btn primary" data-fact="cetak">${rev ? "Simpan revisi &amp; preview cetak" : "Simpan &amp; preview cetak"}</button>`);
       }
     }
-    if (F.id && tim && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) btn.push(`<button type="button" class="btn light" data-fact="cetakulang">🖨 Cetak ulang (tanpa perubahan)</button>`);
+    if (F.id && can("cetak") && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) btn.push(`<button type="button" class="btn light" data-fact="cetakulang">🖨 Cetak ulang (tanpa perubahan)</button>`);
     btn.splice(1, 0,`<button type="button" class="btn light" data-fact="preview">👁 Preview GP</button>`);
     $("#gpfFoot").innerHTML = btn.join("");
   }
@@ -1016,7 +1024,7 @@
     prevId = id;
     $("#gpPrevPage").innerHTML = printHtml(g);
     $("#gpPrevNote").textContent = note;
-    const canPrint = !!id && isTim() && seeHpp() && !["Draft", "Batal"].includes(g.status);
+    const canPrint = !!id && can("cetak") && seeHpp() && !["Draft", "Batal"].includes(g.status);
     $("#gpPrevPrint").hidden = !canPrint;
     mPrev.hidden = false;
   }
@@ -1059,7 +1067,10 @@
     printBox.innerHTML = printHtml(g);
     fitPrint();
     document.body.classList.add("gp-printing");
-    const done = () => { document.body.classList.remove("gp-printing"); window.removeEventListener("afterprint", done); };
+    // Nama file PDF = nomor GP (browser memakai judul halaman sebagai nama file)
+    const oldTitle = document.title;
+    document.title = noGp(g).replace(/[\\/:*?"<>|]+/g, "-");
+    const done = () => { document.body.classList.remove("gp-printing"); document.title = oldTitle; window.removeEventListener("afterprint", done); };
     window.addEventListener("afterprint", done);
     setTimeout(() => { window.print(); setTimeout(done, 1000); }, 50);
   }
@@ -1108,7 +1119,7 @@
       <div class="gpx-top">
         <div class="gpx-banner">GP calculation</div>
         <table class="gpx-f"><colgroup><col style="width:13%"><col style="width:18%"><col style="width:14%"><col style="width:16%"><col style="width:18%"><col style="width:21%"></colgroup>
-          <tr>${fv("Name Customer", g.customer, 1)}${fv("Project Code", g.project_code)}${fv("Tanggal Approval GP", fd(g.tgl_signed), 1)}</tr>
+          <tr>${fv("Name Customer", g.customer, 1)}${fv("Project Code", g.project_code)}${fv("Tanggal Cetak GP", fd(g.tgl_cetak || new Date().toISOString()), 1)}</tr>
           <tr>${fv("Description", g.deskripsi)}${fv("Termin", g.termin)}${fv("Tanggal Revisi GP", fd(g.tgl_revisi))}</tr>
           <tr>${fv("Kurs IDR USD", g.kurs ? nf.format(g.kurs) : "")}${fv("Deadline", fd(g.deadline))}${fv("Sales", g.sales || g.kode, 1)}</tr>
           <tr>${fv("Bendera", g.bendera)}${fv("Wapu/Non Wapu", g.wapu)}${fv("NO PO/SPK", g.no_po, 1)}</tr>
@@ -1514,6 +1525,62 @@
     clearTimeout(lockTimer);
     for (const m of [mForm, mKeluar, mPrev, mBuka, mPass, mOngkir, mUnggah, mSet]) m.hidden = true;
   });
+
+  // =====================================================================
+  // NOTIFIKASI: GP baru diajukan (untuk akun dengan izin "notif", default Tim Admin)
+  // =====================================================================
+  const NT = { timer: null, list: [], seen: null, known: null, izin: null };
+  const seenKey = () => `gpNotifSeen:${me()?.id || ""}`;
+  async function notifCheck() {
+    if (!me() || !W.aksesOf?.("gp")) return notifRender();
+    try {
+      if (!NT.izin) { const r = await sb.rpc("gp_hpp_status"); NT.izin = r.data?.izin || {}; }
+      if (!NT.izin.notif) { NT.list = []; return notifRender(); }
+      const { data, error } = await sb.from("gp_header").select("id,no_gp,revisi,kode,dibuat_nama,customer,project_code,tgl_diajukan,status")
+        .eq("status", "Diajukan").order("tgl_diajukan", { ascending: false }).limit(50);
+      if (error) return;
+      NT.seen = NT.seen ?? (localStorage.getItem(seenKey()) || "");
+      const baru = data.filter((g) => !NT.known?.has(g.id));
+      if (NT.known && baru.length && document.visibilityState) toast(`🔔 ${baru.length} GP baru diajukan: ${baru.map((g) => `${g.no_gp} (${g.dibuat_nama || g.kode})`).join(", ")}`);
+      NT.known = new Set(data.map((g) => g.id));
+      NT.list = data;
+      notifRender();
+      if (!layout.hidden && baru.length && st.loaded) load();
+    } catch { /* abaikan, coba lagi nanti */ }
+  }
+  const notifUnseen = () => NT.list.filter((g) => (g.tgl_diajukan || "") > (NT.seen || ""));
+  function notifRender() {
+    const badge = $("#gpNotifBadge");
+    const n = notifUnseen().length;
+    if (badge) { badge.textContent = n; badge.hidden = !n; }
+    const box = $("#gpNotif");
+    if (!box) return;
+    if (!NT.list.length || !NT.izin?.notif) { box.hidden = true; return; }
+    const un = new Set(notifUnseen().map((g) => g.id));
+    box.hidden = false;
+    box.innerHTML = `<div class="gp-notif-h"><strong>🔔 ${NT.list.length} GP menunggu Tim Admin</strong>${un.size ? ` <span class="badge b-red">${un.size} baru</span>` : ""}
+        ${un.size ? `<button type="button" class="btn light sm" data-nseen>Tandai sudah dilihat</button>` : ""}</div>
+      <ul>${NT.list.slice(0, 6).map((g) => `<li class="${un.has(g.id) ? "new" : ""}" data-nopen="${g.id}"><b>${esc(g.revisi ? `${g.no_gp}-R${g.revisi}` : g.no_gp)}</b> · ${esc(g.dibuat_nama || g.kode)} · ${esc(g.customer || "–")}${g.project_code ? ` · ${esc(g.project_code)}` : ""}
+        <span class="sub2">${g.tgl_diajukan ? fmtDateTime(g.tgl_diajukan) : ""}</span></li>`).join("")}${NT.list.length > 6 ? `<li class="sub2">+${NT.list.length - 6} lainnya — lihat KPI "Di Tim Admin"</li>` : ""}</ul>`;
+  }
+  function notifSeen() {
+    NT.seen = NT.list.reduce((m, g) => ((g.tgl_diajukan || "") > m ? g.tgl_diajukan : m), NT.seen || "");
+    localStorage.setItem(seenKey(), NT.seen);
+    notifRender();
+  }
+  $("#gpLayout").addEventListener("click", (e) => {
+    if (e.target.closest("[data-nseen]")) return notifSeen();
+    const o = e.target.closest("[data-nopen]"); if (o) { notifSeen(); openForm(+o.dataset.nopen); }
+  });
+  function notifStart() {
+    clearInterval(NT.timer);
+    NT.izin = null; NT.known = null; NT.seen = null; NT.list = [];
+    notifCheck();
+    NT.timer = setInterval(notifCheck, 60000);
+  }
+  document.addEventListener("wm:login", () => setTimeout(notifStart, 500));
+  document.addEventListener("wm:logout", () => { clearInterval(NT.timer); NT.list = []; NT.izin = null; notifRender(); });
+  if (me()) setTimeout(notifStart, 500);
 
   W.registerModule("gp", {
     title: "GP Calculation", layout, actions, asOf,
