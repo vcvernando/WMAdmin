@@ -159,11 +159,12 @@
     const v = p.akses[mod];
     return v === "edit" || v === "lihat" ? v : null;
   }
-  const GP_KATEGORI = { tim_admin: "Tim Admin", hs: "HS · ADV", mrp: "MRP" };
+  const GP_KATEGORI = { tim_admin: "Tim Admin", hs: "HS · ADV", mrp: "MRP", finance: "Finance (lihat)" };
   function gpKategori(p) {
     if (!p) return "";
     if (p.role === "admin" || p.gp_peran === "tim_admin") return "tim_admin";
     if (p.gp_peran === "pembuat") return p.gp_lihat_hpp ? "hs" : "mrp";
+    if (p.gp_peran === "finance") return "finance";
     return "";
   }
   function renderWho() {

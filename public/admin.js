@@ -20,6 +20,7 @@
     ["hs", "Pembuat + lihat HPP (HS · ADV)"],
     ["mrp", "Pembuat tanpa HPP (MRP)"],
     ["tim_admin", "Tim Admin (semua GP)"],
+    ["finance", "Finance (lihat saja)"],
   ];
   const PRESETS = {
     semua_edit: { label: "Semua modul: Edit", akses: { selling: "edit", retur: "edit", pay: "edit", budget: "edit" } },
@@ -30,33 +31,34 @@
     audit: { label: "Audit purchasing: Budget Stok edit, lainnya lihat", akses: { budget: "edit", pay: "lihat", selling: "lihat", retur: "lihat" } },
     kosong: { label: "Kosongkan semua", akses: {} },
   };
-  // Matriks hak akses GP Calculation (ditegakkan di gp.js + RLS gp_*)
-  const GP_MATRIX = [
-    ["Buat GP & ajukan ke Tim Admin", "y", "y", "y"],
-    ["Ubah GP sendiri selama Draft", "y", "y", "y"],
-    ["Lihat HPP estimate & laba kotor", "y", "n", "y"],
-    ["Isi HPP manual (barang tanpa stok)", "GP sendiri", "n", "y"],
-    ["Ubah GP setelah diajukan / revisi", "n", "n", "y"],
-    ["Cetak PDF untuk tanda tangan", "n", "n", "y"],
-    ["Catat TTD & serah ke Finance", "n", "n", "y"],
-    ["Daftar & dashboard GP", "kode sendiri", "kode sendiri, tanpa %GP", "semua"],
-    ["Kalkulator ongkir", "y", "y", "y"],
-    ["Unggah data stok/HPP & tarif ongkir", "n", "n", "y"],
+  // Izin GP per kemampuan. Default per kategori = gp_izin_default() di database; admin bisa ubah per akun (profiles.gp_izin).
+  const GP_CAPS = [
+    ["buat", "Buat GP & ajukan ke Tim Admin", { hs: 1, mrp: 1, tim_admin: 1, finance: 0 }],
+    ["ubah_draft", "Ubah GP selama Draft", { hs: 1, mrp: 1, tim_admin: 1, finance: 0 }],
+    ["hpp_lihat", "Lihat HPP estimate & laba", { hs: 1, mrp: 0, tim_admin: 1, finance: 1 }],
+    ["hpp_manual", "Isi HPP manual (barang tanpa stok)", { hs: 1, mrp: 0, tim_admin: 1, finance: 0 }],
+    ["ubah_setelah", "Ubah GP setelah diajukan / revisi", { hs: 0, mrp: 0, tim_admin: 1, finance: 0 }],
+    ["cetak", "Cetak PDF untuk tanda tangan", { hs: 0, mrp: 0, tim_admin: 1, finance: 0 }],
+    ["serah", "Catat TTD & serah ke Finance", { hs: 0, mrp: 0, tim_admin: 1, finance: 0 }],
+    ["semua_gp", "Lihat semua GP (bukan hanya kode sendiri)", { hs: 0, mrp: 0, tim_admin: 1, finance: 1 }],
+    ["ongkir", "Kalkulator ongkir", { hs: 1, mrp: 1, tim_admin: 1, finance: 1 }],
+    ["unggah", "Unggah data stok/HPP & tarif ongkir", { hs: 0, mrp: 0, tim_admin: 1, finance: 0 }],
+    ["notif", "Notifikasi GP baru diajukan", { hs: 0, mrp: 0, tim_admin: 1, finance: 0 }],
   ];
-
-  const GP_COL = { hs: 1, mrp: 2, tim_admin: 3 };
-  // Ringkasan kemampuan kategori GP yang dipilih (pengganti panel panduan di samping)
-  function gpInfo(kat) {
+  const capVal = (kat, izin, k) => { const c = GP_CAPS.find((x) => x[0] === k); return izin && k in izin ? !!izin[k] : !!c[2][kat]; };
+  // Checklist izin GP yang bisa diubah admin (✓ default kategori, ✎ = diubah khusus akun ini)
+  function gpInfo(kat, izin, uid) {
     if (!kat) return `<div class="adm-gpinfo muted">Tanpa akses GP: menu GP Calculation tidak tampil.</div>`;
-    const c = GP_COL[kat];
-    const bisa = [], tidak = [];
-    for (const r of GP_MATRIX) { const v = r[c]; if (v === "n") tidak.push(r[0]); else bisa.push(v === "y" ? r[0] : `${r[0]} (${v})`); }
-    return `<details class="adm-gpinfo"><summary>Bisa ${bisa.length} · tidak bisa ${tidak.length} — lihat rincian</summary>
-      <ul>${bisa.map((t) => `<li><span class="mx-y">✓</span> ${esc(t)}</li>`).join("")}${tidak.map((t) => `<li><span class="mx-n">✗</span> ${esc(t)}</li>`).join("")}</ul>
-      ${kat !== "tim_admin" ? `<p class="hint">Wajib kode sales; hanya melihat &amp; membuat GP dengan kode itu.</p>` : ""}</details>`;
+    const on = GP_CAPS.filter(([k]) => capVal(kat, izin, k)).length;
+    const custom = Object.keys(izin || {}).filter((k) => GP_CAPS.some((c) => c[0] === k && !!c[2][kat] !== !!izin[k])).length;
+    return `<details class="adm-gpinfo" ${st.open.has(uid) ? "open" : ""} data-gpdet="${uid}"><summary>Bisa ${on} · tidak bisa ${GP_CAPS.length - on}${custom ? ` · ✎ ${custom} diubah` : ""} — atur akses</summary>
+      <ul class="adm-caps">${GP_CAPS.map(([k, l, def]) => { const v = capVal(kat, izin, k), ch = !!def[kat] !== v;
+        return `<li><label class="${ch ? "ch" : ""}"><input type="checkbox" data-cap="${k}" data-u="${uid}" ${v ? "checked" : ""} /> ${esc(l)}${ch ? ` <span class="adm-ch" title="Berbeda dari default kategori">✎</span>` : ""}</label></li>`; }).join("")}</ul>
+      ${custom ? `<button type="button" class="btn light sm" data-capreset="${uid}">↺ Kembalikan ke default kategori</button>` : ""}
+      ${kat === "hs" || kat === "mrp" ? `<p class="hint">Wajib kode sales; tanpa "Lihat semua GP" hanya melihat &amp; membuat GP dengan kode itu.</p>` : ""}</details>`;
   }
 
-  const st = { rows: [], draft: new Map(), tab: "", q: "", loaded: false, hasAkses: true, busy: new Set() };
+  const st = { open: new Set(), rows: [], draft: new Map(), tab: "", q: "", loaded: false, hasAkses: true, busy: new Set() };
 
   // ---------- Layout ----------
   const layout = document.createElement("div");
@@ -109,12 +111,12 @@
     return o;
   };
   const sameAkses = (a, b) => MODS.every((m) => (a[m.key] || "") === (b[m.key] || ""));
-  const orig = (u) => ({ akses: cleanAkses(u.akses), gp: W.gpKategori(u) === "tim_admin" && isAdminRow(u) ? "tim_admin" : W.gpKategori(u), kode: u.gp_kode || "" });
+  const orig = (u) => ({ akses: cleanAkses(u.akses), gp: W.gpKategori(u) === "tim_admin" && isAdminRow(u) ? "tim_admin" : W.gpKategori(u), kode: u.gp_kode || "", izin: { ...(u.gp_izin || {}) } });
   const cur = (u) => st.draft.get(u.id) || orig(u);
   const dirty = (u) => {
     const d = st.draft.get(u.id); if (!d) return false;
     const o = orig(u);
-    return !sameAkses(d.akses, o.akses) || d.gp !== o.gp || d.kode !== o.kode;
+    return !sameAkses(d.akses, o.akses) || d.gp !== o.gp || d.kode !== o.kode || JSON.stringify(d.izin || {}) !== JSON.stringify(o.izin || {});
   };
   const setDraft = (u, patch) => {
     const d = { ...cur(u), ...patch };
@@ -216,7 +218,7 @@
             <div class="adm-gp">
               <select data-gp="${u.id}" aria-label="Akses GP Calculation" title="Pembuat hanya melihat & membuat GP dengan kode sales-nya. Tim Admin melihat semua GP.">${GP_OPS.map(([v, l]) => `<option value="${v}" ${d.gp === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
               <input data-kode="${u.id}" value="${esc(d.kode)}" maxlength="5" placeholder="kode sales" aria-label="Kode sales GP" title="Kode sales GP, mis. HS. Pembuat hanya melihat GP dengan kode ini." class="${(d.gp === "hs" || d.gp === "mrp") && !d.kode ? "need" : ""}" />
-            </div>${gpInfo(d.gp)}</div>
+            </div>${gpInfo(d.gp, d.izin, u.id)}</div>
           <select class="adm-preset" data-preset="${u.id}" ${st.hasAkses ? "" : "disabled"} aria-label="Preset hak akses">
             <option value="">⚡ Terapkan preset…</option>
             ${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("")}
@@ -251,7 +253,7 @@
   }
 
   // ---------- Simpan ----------
-  const GP_MAP = { "": [null, false], hs: ["pembuat", true], mrp: ["pembuat", false], tim_admin: ["tim_admin", true] };
+  const GP_MAP = { "": [null, false], hs: ["pembuat", true], mrp: ["pembuat", false], tim_admin: ["tim_admin", true], finance: ["finance", true] };
   function validate(u, d) {
     if (!isAdminRow(u) && (d.gp === "hs" || d.gp === "mrp") && !d.kode) return "Kategori HS · ADV / MRP wajib punya kode GP (2–5 huruf, mis. HS, ADV, MRP).";
     if (d.kode && !/^[A-Z]{2,5}$/.test(d.kode)) return "Kode GP 2–5 huruf, mis. HS, ADV, MRP.";
@@ -269,6 +271,10 @@
     if (d.gp !== o.gp || d.kode !== o.kode) {
       const [peran, hpp] = isAdminRow(u) ? [u.gp_peran || null, true] : GP_MAP[d.gp];
       const { error } = await sb.rpc("gp_set_user", { p_id: u.id, p_kode: d.kode || null, p_peran: peran, p_lihat_hpp: hpp });
+      if (error) throw error;
+    }
+    if (!isAdminRow(u) && JSON.stringify(d.izin || {}) !== JSON.stringify(o.izin || {})) {
+      const { error } = await sb.rpc("gp_set_izin", { p_id: u.id, p_izin: d.izin || {} });
       if (error) throw error;
     }
   }
@@ -331,11 +337,21 @@
       if (seg.dataset.v) a[seg.dataset.m] = seg.dataset.v; else delete a[seg.dataset.m];
       setDraft(u, { akses: a }); render(); return;
     }
+    const cr = e.target.closest("[data-capreset]");
+    if (cr) { const u = rowOf({ dataset: { u: cr.dataset.capreset } }); if (u) { st.open.add(u.id); setDraft(u, { izin: {} }); render(); } return; }
+    const det = e.target.closest("summary")?.parentElement;
+    if (det?.dataset.gpdet) { setTimeout(() => (det.open ? st.open.add(det.dataset.gpdet) : st.open.delete(det.dataset.gpdet)), 0); }
     const b = e.target.closest("[data-do]");
     if (b) doAction(b);
   });
   $("#admTable").addEventListener("change", (e) => {
     const t = e.target;
+    if (t.dataset.cap) {
+      const u = rowOf(t); if (!u) return;
+      const d = cur(u), c = GP_CAPS.find((x) => x[0] === t.dataset.cap), izin = { ...(d.izin || {}) };
+      if (!!c[2][d.gp] === t.checked) delete izin[c[0]]; else izin[c[0]] = t.checked;
+      st.open.add(u.id); setDraft(u, { izin }); render(); return;
+    }
     if (t.dataset.preset) {
       const u = rowOf(t); const p = PRESETS[t.value];
       if (u && p) { setDraft(u, { akses: { ...p.akses } }); render(); }
@@ -343,7 +359,7 @@
     }
     if (t.dataset.gp !== undefined && t.matches("select")) {
       const u = rowOf(t); if (!u) return;
-      const patch = { gp: t.value };
+      const patch = { gp: t.value, izin: {} };
       if (t.value === "mrp" && !cur(u).kode) patch.kode = "MRP";
       setDraft(u, patch); render();
     }

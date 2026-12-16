@@ -1000,3 +1000,19 @@ table.gpx-f th { overflow: visible; text-overflow: clip; }
 .gp-ppn-tabs .tab { padding: 5px 12px; font-size: 12.5px; }
 .gp-ppn-tabs .tab.on { color: var(--brand); font-weight: 700; }
 .gp-ppn-hint { display: block; font-size: 10.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
+/* Kelola akses: checklist izin GP */
+.adm-caps { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; }
+.adm-caps label { display: flex; gap: 6px; align-items: center; font-size: 12px; cursor: pointer; }
+.adm-caps label.ch { color: var(--brand); font-weight: 600; }
+.adm-caps input { width: 14px; height: 14px; }
+.adm-ch { font-size: 11px; }
+/* Notifikasi GP baru */
+.gp-notif { border-left: 4px solid var(--red, #c62828); padding: 10px 14px; display: grid; gap: 6px; }
+.gp-notif-h { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.gp-notif-h .btn { margin-left: auto; }
+.gp-notif ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; }
+.gp-notif li[data-nopen] { cursor: pointer; padding: 3px 6px; border-radius: 6px; }
+.gp-notif li[data-nopen]:hover { background: var(--blue-bg, #eef3ff); }
+.gp-notif li.new { background: #fff4f4; font-weight: 600; }
+.gp-notif li .sub2 { margin-left: 6px; font-weight: 400; }
+.gp-pill { background: var(--red, #c62828); color: #fff; }
