@@ -91,6 +91,7 @@
   actions.hidden = true;
   actions.innerHTML = `
     <button class="btn primary" data-gact="new">＋ GP Baru</button>
+    <button class="btn ghost" data-gact="ttd" title="Simpan tanda tangan digital Anda (otomatis menempel di kotak IAM saat GP diajukan)">✍ Tanda tangan saya</button>
     <button class="btn ghost" data-gact="ongkir" title="Kalkulator ongkir ke semua tujuan">🚚 Ongkir</button>
     <button class="btn ghost" data-gact="unggah" data-tim title="Unggah item list / item ledger (Excel)">⬆ Unggah data</button>
     <button class="btn ghost" data-gact="set" data-tim title="Batas laba bersih, asuransi, packing, tarif ongkir, approver">⚙</button>
@@ -125,6 +126,18 @@
   const head = (title, id = "") => `<header class="modal-head"><h2 ${id ? `id="${id}"` : ""}>${title}</h2><button type="button" class="close" data-gclose aria-label="Tutup">✕</button></header>`;
 
   const mForm = modal("gpFormModal", "gp-panel", `<form id="gpForm" novalidate class="gp-form"></form>`);
+  const mTtd = modal("gpTtdModal", "narrow", `${head("✍ Tanda tangan saya")}
+    <div class="form-grid one gp-ttdm">
+      <p class="hint">Tanda tangan ini otomatis menempel di kotak <b>IAM</b> setiap kali Anda mengajukan GP. Hanya Anda yang bisa melihat &amp; menggantinya.</p>
+      <div class="gp-ttdm-tabs"><button type="button" class="btn light sm on" data-tm="gambar">Gambar di layar</button><button type="button" class="btn light sm" data-tm="unggah">Unggah foto</button></div>
+      <div data-tp="unggah" hidden><input type="file" id="gpTtdFile" accept="image/png,image/jpeg" />
+        <p class="hint">Foto tanda tangan di kertas putih, tinta gelap. Latar putih otomatis dibuat transparan.</p></div>
+      <canvas id="gpTtdCanvas" width="600" height="220"></canvas>
+      <div class="gp-ttdm-row"><span class="hint" id="gpTtdHint">Tanda tangan di kotak pakai jari / mouse / touchpad</span><button type="button" class="btn light sm" data-tm-clear>Hapus coretan</button></div>
+      <div class="gp-ttdm-prev"><span class="hint">Tersimpan:</span><div id="gpTtdPrev"></div></div>
+      <p class="auth-msg" id="gpTtdMsg" role="alert"></p>
+      <footer class="modal-foot"><button type="button" class="btn light danger" data-tm-del>Hapus tanda tangan</button><span style="flex:1"></span><button type="button" class="btn light" data-gclose>Tutup</button><button type="button" class="btn primary" data-tm-save>Simpan</button></footer>
+    </div>`);
   const mBuka = modal("gpBukaModal", "narrow", `${head("🔒 Buka HPP")}
     <form id="gpBukaForm" class="form-grid one" novalidate>
       <p class="hint">Masukkan password HPP. HPP terbuka di akun ini selama beberapa jam, lalu terkunci lagi otomatis. 5 kali salah = dikunci 15 menit.</p>
@@ -472,6 +485,7 @@
     $$("[data-tim]", actions).forEach((b) => (b.hidden = !isTim()));
     $$("[data-admin]", actions).forEach((b) => (b.hidden = !isAdmin()));
     $('[data-gact="new"]', actions).hidden = !st.akses || !can("buat");
+    $('[data-gact="ttd"]', actions).hidden = !st.akses || !can("buat") || me()?.gp_peran !== "pembuat";
     $('[data-gact="ongkir"]', actions).hidden = !st.akses || !can("ongkir");
     $('[data-gact="unggah"]', actions).hidden = !can("unggah");
     $('[data-gact="xlsx"]', actions).hidden = !st.akses;
@@ -940,6 +954,11 @@
     }
     if (!F.lines.length && (ajukan || andCetak)) return fmsg("Tambahkan minimal 1 barang.");
     if (ajukan && F.lines.some((l) => !(+l.harga_jual > 0))) return fmsg("Isi harga jual semua barang sebelum mengajukan.");
+    if (ajukan && me()?.gp_peran === "pembuat" && !(await ttdLoad())) {
+      TT.after = () => simpan({ ajukan: true });
+      fmsg("Simpan tanda tangan digital Anda dulu. GP akan langsung diajukan setelah tanda tangan disimpan.");
+      return openTtd();
+    }
     if (andCetak && F.lines.some((l) => l.hpp == null)) return fmsg("Lengkapi HPP semua barang sebelum mencetak.");
     const rev = F.id && isTim() && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(F.h.status);
     if (rev && !confirm(`Simpan sebagai revisi R${(F.h.revisi || 0) + 1}? Versi lama disimpan, GP perlu dicetak & ditandatangani ulang, lalu diserahkan lagi ke Finance.`)) return;
@@ -1103,7 +1122,7 @@
     const ops = [["Biaya pengiriman", g.ongkir_pembeli ? 0 : g.biaya_kirim, kirimX], ["Packing kayu", g.biaya_packing], ["Asuransi", g.biaya_asuransi],
       ["Cadangan insentive", g.biaya_insentif], ["Instalasi & teknisi", g.biaya_instalasi], ["Biaya lain-lain", g.biaya_lain]]
       .filter(([, v], i) => i < 4 || +v);
-    const sign = [["IAM", g.kode], ["DGM / GM", cfg.approver_dgm || ""], ["Director", cfg.approver_dir || ""]];
+    const sign = [["IAM", g.ttd_iam_img ? (g.ttd_iam_nama || g.kode) : g.kode, g.ttd_iam_img, g.ttd_iam_at], ["DGM / GM", cfg.approver_dgm || ""], ["Director", cfg.approver_dir || ""]];
     const no = noGp(g), dash = no.indexOf("-");
     const rows = lines.map((l, i) => {
       const sub = l.qty * l.harga_jual, hs = l.hpp == null ? null : l.qty * l.hpp, gp = hs == null ? null : sub - hs;
@@ -1145,11 +1164,95 @@
         </div>
       </div>
       <div class="gpx-sign"><div>Approved By,</div>
-        <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(() => "<td></td>").join("")}</tr>
+        <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(([, , img, at]) => `<td>${img ? `<img src="${img}" alt="" /><i>Signed digitally ${esc(fmtDateTime(at))}</i>` : ""}</td>`).join("")}</tr>
         <tr>${sign.map(([, v]) => `<td>${esc(v || "")}</td>`).join("")}</tr></table></div>
       <div class="gpp-foot"><span>Dicetak dari WM Admin · ${fmtDateTime(new Date().toISOString())} · ${esc(me()?.nama || "")}${cfg.item_tanggal ? ` · HPP per ${fmtDate(cfg.item_tanggal)}` : ""}</span><span>Diterima Finance: nama ____________ tgl ________ paraf ______</span></div>
     </div>`;
   }
+
+
+  // =====================================================================
+  // TANDA TANGAN DIGITAL PEMBUAT (kotak IAM)
+  // =====================================================================
+  const TT = { img: null, loaded: false, dirty: false };
+  const ttdCv = () => $("#gpTtdCanvas");
+  async function ttdLoad(force) {
+    if (TT.loaded && !force) return TT.img;
+    const { data } = await sb.from("gp_ttd_saya").select("img").maybeSingle();
+    TT.img = data?.img || null; TT.loaded = true;
+    return TT.img;
+  }
+  function ttdClear() { const c = ttdCv(); c.getContext("2d").clearRect(0, 0, c.width, c.height); TT.dirty = false; }
+  function ttdMode(m) {
+    $$("[data-tm]", mTtd).forEach((b) => b.classList.toggle("on", b.dataset.tm === m));
+    $('[data-tp="unggah"]', mTtd).hidden = m !== "unggah";
+    $("#gpTtdHint").textContent = m === "unggah" ? "Pratinjau hasil unggahan" : "Tanda tangan di kotak pakai jari / mouse / touchpad";
+  }
+  async function openTtd() {
+    $("#gpTtdMsg").textContent = ""; ttdClear(); ttdMode("gambar"); $("#gpTtdFile").value = "";
+    mTtd.hidden = false;
+    const img = await ttdLoad(true);
+    $("#gpTtdPrev").innerHTML = img ? `<img src="${img}" alt="tanda tangan tersimpan" />` : `<span class="hint">belum ada</span>`;
+    $("[data-tm-del]", mTtd).hidden = !img;
+  }
+  (function ttdDraw() {
+    const c = ttdCv(); const x = c.getContext("2d"); let on = false;
+    const pos = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+    c.addEventListener("pointerdown", (e) => { on = true; c.setPointerCapture(e.pointerId); const [a, b] = pos(e); x.beginPath(); x.moveTo(a, b); x.lineTo(a + 0.1, b + 0.1);
+      x.lineWidth = 3.2; x.lineCap = x.lineJoin = "round"; x.strokeStyle = "#0b1f5c"; x.stroke(); TT.dirty = true; e.preventDefault(); });
+    c.addEventListener("pointermove", (e) => { if (!on) return; const [a, b] = pos(e); x.lineTo(a, b); x.stroke(); e.preventDefault(); });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((t) => c.addEventListener(t, () => { on = false; }));
+  })();
+  $("#gpTtdFile").addEventListener("change", (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const im = new Image();
+    im.onload = () => {
+      const c = ttdCv(), x = c.getContext("2d"); ttdClear();
+      const k = Math.min(c.width / im.width, c.height / im.height);
+      const w = im.width * k, h = im.height * k;
+      x.drawImage(im, (c.width - w) / 2, (c.height - h) / 2, w, h);
+      const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+      // latar terang -> transparan, tinta -> biru tua
+      for (let i = 0; i < p.length; i += 4) {
+        const l = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
+        if (p[i + 3] === 0 || l > 170) { p[i + 3] = 0; continue; }
+        p[i] = 11; p[i + 1] = 31; p[i + 2] = 92; p[i + 3] = Math.min(255, Math.round((170 - l) * 2.2) + 60);
+      }
+      x.putImageData(d, 0, 0); TT.dirty = true; URL.revokeObjectURL(im.src);
+    };
+    im.src = URL.createObjectURL(f);
+  });
+  function ttdExport() {
+    const c = ttdCv(), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 20) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0 || (x1 - x0) < 15) return null;
+    const pad = 6; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(c.width - 1, x1 + pad); y1 = Math.min(c.height - 1, y1 + pad);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, k = Math.min(1, 400 / w, 150 / h);
+    const o = document.createElement("canvas"); o.width = Math.round(w * k); o.height = Math.round(h * k);
+    o.getContext("2d").drawImage(c, x0, y0, w, h, 0, 0, o.width, o.height);
+    return o.toDataURL("image/png");
+  }
+  mTtd.addEventListener("click", async (e) => {
+    const t = e.target.closest("[data-tm],[data-tm-clear],[data-tm-save],[data-tm-del]"); if (!t) return;
+    const msg = $("#gpTtdMsg");
+    if (t.dataset.tm) return ttdMode(t.dataset.tm);
+    if (t.hasAttribute("data-tm-clear")) { $("#gpTtdFile").value = ""; return ttdClear(); }
+    let img = "";
+    if (t.hasAttribute("data-tm-save")) {
+      img = ttdExport();
+      if (!img) { msg.textContent = "Kotak masih kosong. Buat tanda tangan atau unggah foto dulu."; msg.className = "auth-msg err"; return; }
+    } else if (!confirm("Hapus tanda tangan digital Anda? GP yang sudah diajukan tidak berubah.")) return;
+    t.disabled = true;
+    const { error } = await sb.rpc("gp_ttd_simpan", { p_img: img });
+    t.disabled = false;
+    if (error) { msg.textContent = authError(error); msg.className = "auth-msg err"; return; }
+    TT.img = img || null; TT.loaded = true;
+    mTtd.hidden = true;
+    toast(img ? "Tanda tangan disimpan. Akan menempel otomatis saat GP diajukan." : "Tanda tangan dihapus.");
+    if (TT.after) { const cb = TT.after; TT.after = null; if (img) cb(); }
+  });
 
   // =====================================================================
   // PASSWORD HPP
@@ -1475,6 +1578,7 @@
       }
       return openForm(null);
     }
+    if (a === "ttd") return openTtd();
     if (a === "ongkir") return openOngkir();
     if (a === "unggah") return openUnggah();
     if (a === "set") return openSet();
