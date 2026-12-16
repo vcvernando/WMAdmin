@@ -189,6 +189,7 @@
     st.akses = data.akses || null;
     st.boleh = !!data.boleh;
     st.izin = data.izin || null;
+    st.super = !!data.superadmin;
     st.passwordAda = !!data.password_ada;
     st.terbuka = data.terbuka_sampai ? new Date(data.terbuka_sampai) : null;
     st.terkunci = data.terkunci_sampai ? new Date(data.terkunci_sampai) : null;
@@ -368,6 +369,7 @@
     else if (!st.passwordAda) parts.push(isAdmin()
       ? `<span class="gp-chip warn">Password HPP belum dibuat.</span><button class="btn primary sm" data-gact="pass">Buat password HPP</button>`
       : `<span class="gp-chip warn">Password HPP belum dibuat admin. HPP belum bisa dibuka.</span>`);
+    else if (seeHpp() && st.super) parts.push(`<span class="gp-chip open">🔓 HPP selalu terbuka (superadmin)</span>`);
     else if (seeHpp()) parts.push(`<span class="gp-chip open">🔓 HPP terbuka sampai ${String(st.terbuka.getHours()).padStart(2, "0")}:${String(st.terbuka.getMinutes()).padStart(2, "0")}</span><button class="btn light sm" data-gact="kunci">Kunci sekarang</button>`);
     else parts.push(`<span class="gp-chip lock">🔒 HPP terkunci${st.terkunci ? ` · percobaan salah, coba lagi pukul ${String(st.terkunci.getHours()).padStart(2, "0")}:${String(st.terkunci.getMinutes()).padStart(2, "0")}` : ""}</span><button class="btn primary sm" data-gact="buka">Buka HPP</button>`);
     const it = st.cfg?.item_tanggal, lt = st.cfg?.ledger_tanggal;
@@ -615,6 +617,10 @@
     if (st.boleh && !see) banner = `<div class="gp-fbanner lock">🔒 HPP terkunci. Buka HPP untuk melihat &amp; mengisi HPP${ed ? " dan menyimpan GP" : ""}. <button type="button" class="btn primary sm" data-fact="buka">Buka HPP</button></div>`;
     else if (!st.boleh) banner = `<div class="gp-fbanner lock">🔒 Kolom HPP estimate &amp; laba kotor diisi Tim Admin setelah GP diajukan.</div>`;
     if (F.id && !ed && h.status !== "Batal" && !isTim()) banner += `<div class="gp-fbanner">GP sudah diajukan, perubahan dilakukan oleh Tim Admin.</div>`;
+    if (F.id && h.status === "Draft" && h.dibuat_admin) banner += me()?.gp_peran === "pembuat"
+      ? `<div class="gp-fbanner warn">✍ GP ini dibuatkan ${esc(h.dibuat_admin)} (Tim Admin) atas nama Anda. Periksa isinya, lalu klik <b>Setujui &amp; ajukan</b> untuk menandatangani secara digital.</div>`
+      : `<div class="gp-fbanner">⏳ Menunggu persetujuan &amp; tanda tangan digital ${esc(h.dibuat_nama || h.kode)}.</div>`;
+    if (F.id && h.ttd_iam_manual && h.status !== "Draft") banner += `<div class="gp-fbanner">Diajukan tanpa TTD digital (override superadmin): kotak IAM ditandatangani manual.</div>`;
     if (F.id && isTim() && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) banner += `<div class="gp-fbanner warn">GP ini sudah dicetak. Menyimpan perubahan membuat revisi R${(h.revisi || 0) + 1}: versi lama disimpan, GP perlu dicetak &amp; ditandatangani ulang, lalu diserahkan lagi ke Finance.</div>`;
 
     $("#gpForm").innerHTML = `
@@ -783,6 +789,15 @@
           : `<p class="hint">Dicatat Tim Admin setelah dokumen fisik diserahkan ke Finance.</p>`}</div></div>`;
   }
 
+  // GP dibuat Tim Admin untuk PIC lain => PIC yang menyetujui & menandatangani
+  function atasNama() {
+    const h = F.h, m = me();
+    if (!m || m.gp_peran === "pembuat" || !isTim()) return false;
+    if (F.id) return !!h.dibuat_oleh && h.dibuat_oleh !== m.id;
+    const kode = h.kode === "__baru" ? (h.pic_kode || "").toUpperCase() : h.kode;
+    return !!kode && kode !== m.gp_kode;
+  }
+
   function renderFoot() {
     const h = F.h, ed = canEdit(), tim = can("ubah_setelah");
     const own = h.dibuat_oleh === me()?.id || (!!me()?.gp_kode && h.kode === me().gp_kode);
@@ -794,13 +809,17 @@
     if (ed) {
       if (!F.id || h.status === "Draft") {
         btn.push(`<button type="button" class="btn light" data-fact="simpan">Simpan draft</button>`);
-        btn.push(`<button type="button" class="btn primary" data-fact="ajukan">Simpan &amp; ajukan ke Tim Admin</button>`);
+        if (atasNama()) {
+          if (st.super) btn.push(`<button type="button" class="btn light" data-fact="ajukanmanual" title="Override superadmin: kotak IAM ditandatangani manual">Ajukan tanpa TTD digital</button>`);
+          btn.push(`<button type="button" class="btn primary" data-fact="simpan" title="PIC mendapat notifikasi untuk memeriksa, menyetujui &amp; menandatangani">Simpan &amp; minta persetujuan PIC</button>`);
+        } else btn.push(`<button type="button" class="btn primary" data-fact="ajukan">${F.id && h.dibuat_admin && me()?.gp_peran === "pembuat" ? "✍ Setujui &amp; ajukan (TTD digital)" : "Simpan &amp; ajukan ke Tim Admin"}</button>`);
       } else {
         const rev = ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status);
         btn.push(`<button type="button" class="btn light" data-fact="simpan">${rev ? `Simpan revisi R${(h.revisi || 0) + 1}` : "Simpan"}</button>`);
         if (can("cetak")) btn.push(`<button type="button" class="btn primary" data-fact="cetak">${rev ? "Simpan revisi &amp; preview cetak" : "Simpan &amp; preview cetak"}</button>`);
       }
     }
+    if (F.id && st.super && h.status === "Diserahkan Finance") btn.push(`<button type="button" class="btn light danger" data-fact="bukakunci" title="Superadmin: tarik GP dari Finance supaya bisa direvisi">🔓 Buka kunci</button>`);
     if (F.id && can("cetak") && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) btn.push(`<button type="button" class="btn light" data-fact="cetakulang">🖨 Cetak ulang (tanpa perubahan)</button>`);
     btn.splice(1, 0,`<button type="button" class="btn light" data-fact="preview">👁 Preview GP</button>`);
     $("#gpfFoot").innerHTML = btn.join("");
@@ -829,6 +848,7 @@
       const k = F.h.kode === "__baru" ? (F.h.pic_kode || "").toUpperCase() || "?" : F.h.kode;
       const el = $("#gpfNoHint"); if (el) el.textContent = `nomor GP-${k}-${new Date().getFullYear()}-… terbit saat disimpan`;
       const inp = $('#gpForm [name="no_gp_baru"]'); if (inp) inp.placeholder = `GP-${k}-${new Date().getFullYear()}-…`;
+      renderFoot();
       isiNomor(true);
       return;
     }
@@ -874,6 +894,11 @@
     if (a === "buka") return openBuka(() => { if (!F) return; if (F.id) openForm(F.id); else { prefillHpp(); renderForm(); } });
     if (a === "simpan") return simpan({});
     if (a === "ajukan") return simpan({ ajukan: true });
+    if (a === "ajukanmanual") {
+      if (!confirm("Ajukan tanpa tanda tangan digital PIC? Kotak IAM di cetakan harus ditandatangani manual. Tercatat di riwayat sebagai override superadmin.")) return;
+      return simpan({ ajukan: true, tanpaTtd: true });
+    }
+    if (a === "bukakunci") return aksiStatus("buka_kunci");
     if (a === "cetak") return simpan({ cetak: true });
     if (a === "cetakulang") return previewSaved(F.id);
     if (a === "preview") return previewForm();
@@ -943,7 +968,7 @@
   const fmsg = (t, kind = "err") => { const el = $("#gpfMsg"); if (el) { el.textContent = t || ""; el.className = `auth-msg ${t ? kind : ""}`; } };
   function busy(on) { $$("#gpfFoot button, #gpfProses button").forEach((b) => (b.disabled = on)); }
 
-  async function simpan({ ajukan = false, cetak: andCetak = false }) {
+  async function simpan({ ajukan = false, cetak: andCetak = false, tanpaTtd = false }) {
     fmsg("");
     if (st.boleh && !seeHpp()) return fmsg("HPP terkunci. Klik Buka HPP dulu, lalu simpan.");
     if (!F.id && F.h.kode === "__baru" && (!/^[A-Za-z]{2,5}$/.test((F.h.pic_kode || "").trim()) || !(F.h.pic_nama || "").trim())) return fmsg("Isi kode PIC baru (2–5 huruf) dan namanya.");
@@ -954,7 +979,7 @@
     }
     if (!F.lines.length && (ajukan || andCetak)) return fmsg("Tambahkan minimal 1 barang.");
     if (ajukan && F.lines.some((l) => !(+l.harga_jual > 0))) return fmsg("Isi harga jual semua barang sebelum mengajukan.");
-    if (ajukan && me()?.gp_peran === "pembuat" && !(await ttdLoad())) {
+    if (ajukan && !tanpaTtd && me()?.gp_peran === "pembuat" && !(await ttdLoad())) {
       TT.after = () => simpan({ ajukan: true });
       fmsg("Simpan tanda tangan digital Anda dulu. GP akan langsung diajukan setelah tanda tangan disimpan.");
       return openTtd();
@@ -981,24 +1006,25 @@
     if (error) { busy(false); return fmsg(authError(error)); }
     let label = `${data.no_gp}${data.revisi ? `-R${data.revisi}` : ""}`;
     if (ajukan) {
-      const r = await sb.rpc("gp_aksi", { p_id: data.id, p_aksi: "ajukan", p_data: {} });
+      const r = await sb.rpc("gp_aksi", { p_id: data.id, p_aksi: "ajukan", p_data: tanpaTtd ? { tanpa_ttd: true } : {} });
       if (r.error) { busy(false); await load(); openForm(data.id); return fmsg(`Tersimpan, tapi gagal diajukan: ${authError(r.error)}`); }
       toast(`${label} diajukan ke Tim Admin.`);
-    } else toast(`${label} tersimpan.`);
+    } else toast(!F.id && atasNama() ? `${label} tersimpan. PIC mendapat notifikasi untuk menyetujui & mengajukan.` : `${label} tersimpan.`);
     mForm.hidden = true;
     await load();
     if (andCetak) previewSaved(data.id);
   }
 
   async function aksiStatus(aksi) {
-    const tanya = { batal: "Batalkan GP ini? Nomor tetap tercatat dengan status Batal.", kembalikan: "Kembalikan GP ke pembuat untuk diperbaiki?" }[aksi];
+    const tanya = { batal: "Batalkan GP ini? Nomor tetap tercatat dengan status Batal.", kembalikan: "Kembalikan GP ke pembuat untuk diperbaiki?",
+      buka_kunci: "Buka kunci GP ini? Status kembali ke sebelum diserahkan ke Finance supaya bisa direvisi. Tercatat di riwayat." }[aksi];
     if (!confirm(tanya)) return;
-    const catatan = aksi === "kembalikan" ? (prompt("Catatan untuk pembuat (opsional):") || "") : (prompt("Alasan pembatalan (opsional):") || "");
+    const catatan = prompt({ kembalikan: "Catatan untuk pembuat (opsional):", batal: "Alasan pembatalan (opsional):", buka_kunci: "Alasan buka kunci (opsional):" }[aksi]) || "";
     busy(true);
     const { error } = await sb.rpc("gp_aksi", { p_id: F.id, p_aksi: aksi, p_data: { catatan } });
     busy(false);
     if (error) return fmsg(authError(error));
-    toast(aksi === "batal" ? "GP dibatalkan." : "GP dikembalikan ke pembuat.");
+    toast({ batal: "GP dibatalkan.", kembalikan: "GP dikembalikan ke pembuat.", buka_kunci: "Kunci GP dibuka." }[aksi]);
     mForm.hidden = true;
     load();
   }
@@ -1164,7 +1190,7 @@
         </div>
       </div>
       <div class="gpx-sign"><div>Approved By,</div>
-        <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(([, , img, at]) => `<td>${img ? `<img src="${img}" alt="" /><i>Signed digitally ${esc(fmtDateTime(at))}</i>` : ""}</td>`).join("")}</tr>
+        <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(([, , img, at], i) => `<td>${img ? `<img src="${img}" alt="" /><i>Signed digitally ${esc(fmtDateTime(at))}</i>` : i === 0 && g.ttd_iam_manual ? `<i>TTD manual</i>` : ""}</td>`).join("")}</tr>
         <tr>${sign.map(([, v]) => `<td>${esc(v || "")}</td>`).join("")}</tr></table></div>
       <div class="gpp-foot"><span>Dicetak dari WM Admin · ${fmtDateTime(new Date().toISOString())} · ${esc(me()?.nama || "")}${cfg.item_tanggal ? ` · HPP per ${fmtDate(cfg.item_tanggal)}` : ""}</span><span>Diterima Finance: nama ____________ tgl ________ paraf ______</span></div>
     </div>`;
@@ -1639,13 +1665,17 @@
     if (!me() || !W.aksesOf?.("gp")) return notifRender();
     try {
       if (!NT.izin) { const r = await sb.rpc("gp_hpp_status"); NT.izin = r.data?.izin || {}; }
-      if (!NT.izin.notif) { NT.list = []; return notifRender(); }
-      const { data, error } = await sb.from("gp_header").select("id,no_gp,revisi,kode,dibuat_nama,customer,project_code,tgl_diajukan,status")
-        .eq("status", "Diajukan").order("tgl_diajukan", { ascending: false }).limit(50);
+      NT.pic = !NT.izin.notif && me()?.gp_peran === "pembuat";
+      if (!NT.izin.notif && !NT.pic) { NT.list = []; return notifRender(); }
+      const q = sb.from("gp_header").select("id,no_gp,revisi,kode,dibuat_nama,dibuat_admin,customer,project_code,tgl_diajukan,created_at,status");
+      const { data: raw, error } = NT.pic
+        ? await q.eq("status", "Draft").eq("dibuat_oleh", me().id).not("dibuat_admin", "is", null).order("created_at", { ascending: false }).limit(50)
+        : await q.eq("status", "Diajukan").order("tgl_diajukan", { ascending: false }).limit(50);
       if (error) return;
+      const data = NT.pic ? raw.map((g) => ({ ...g, tgl_diajukan: g.created_at })) : raw;
       NT.seen = NT.seen ?? (localStorage.getItem(seenKey()) || "");
       const baru = data.filter((g) => !NT.known?.has(g.id));
-      if (NT.known && baru.length && document.visibilityState) toast(`🔔 ${baru.length} GP baru diajukan: ${baru.map((g) => `${g.no_gp} (${g.dibuat_nama || g.kode})`).join(", ")}`);
+      if (NT.known && baru.length && document.visibilityState) toast(NT.pic ? `🔔 ${baru.length} GP dibuatkan Tim Admin, menunggu persetujuan Anda: ${baru.map((g) => g.no_gp).join(", ")}` : `🔔 ${baru.length} GP baru diajukan: ${baru.map((g) => `${g.no_gp} (${g.dibuat_nama || g.kode})`).join(", ")}`);
       NT.known = new Set(data.map((g) => g.id));
       NT.list = data;
       notifRender();
@@ -1659,13 +1689,13 @@
     if (badge) { badge.textContent = n; badge.hidden = !n; }
     const box = $("#gpNotif");
     if (!box) return;
-    if (!NT.list.length || !NT.izin?.notif) { box.hidden = true; return; }
+    if (!NT.list.length || !(NT.izin?.notif || NT.pic)) { box.hidden = true; return; }
     const un = new Set(notifUnseen().map((g) => g.id));
     box.hidden = false;
-    box.innerHTML = `<div class="gp-notif-h"><strong>🔔 ${NT.list.length} GP menunggu Tim Admin</strong>${un.size ? ` <span class="badge b-red">${un.size} baru</span>` : ""}
+    box.innerHTML = `<div class="gp-notif-h"><strong>🔔 ${NT.list.length} GP ${NT.pic ? "dibuatkan Tim Admin, menunggu persetujuan &amp; TTD Anda" : "menunggu Tim Admin"}</strong>${un.size ? ` <span class="badge b-red">${un.size} baru</span>` : ""}
         ${un.size ? `<button type="button" class="btn light sm" data-nseen>Tandai sudah dilihat</button>` : ""}</div>
-      <ul>${NT.list.slice(0, 6).map((g) => `<li class="${un.has(g.id) ? "new" : ""}" data-nopen="${g.id}"><b>${esc(g.revisi ? `${g.no_gp}-R${g.revisi}` : g.no_gp)}</b> · ${esc(g.dibuat_nama || g.kode)} · ${esc(g.customer || "–")}${g.project_code ? ` · ${esc(g.project_code)}` : ""}
-        <span class="sub2">${g.tgl_diajukan ? fmtDateTime(g.tgl_diajukan) : ""}</span></li>`).join("")}${NT.list.length > 6 ? `<li class="sub2">+${NT.list.length - 6} lainnya — lihat KPI "Di Tim Admin"</li>` : ""}</ul>`;
+      <ul>${NT.list.slice(0, 6).map((g) => `<li class="${un.has(g.id) ? "new" : ""}" data-nopen="${g.id}"><b>${esc(g.revisi ? `${g.no_gp}-R${g.revisi}` : g.no_gp)}</b> · ${esc(NT.pic ? `dari ${g.dibuat_admin}` : g.dibuat_nama || g.kode)} · ${esc(g.customer || "–")}${g.project_code ? ` · ${esc(g.project_code)}` : ""}
+        <span class="sub2">${g.tgl_diajukan ? fmtDateTime(g.tgl_diajukan) : ""}</span></li>`).join("")}${NT.list.length > 6 ? `<li class="sub2">+${NT.list.length - 6} lainnya${NT.pic ? "" : ` — lihat KPI "Di Tim Admin"`}</li>` : ""}</ul>`;
   }
   function notifSeen() {
     NT.seen = NT.list.reduce((m, g) => ((g.tgl_diajukan || "") > m ? g.tgl_diajukan : m), NT.seen || "");

@@ -207,7 +207,7 @@
     const busy = st.busy.has(u.id);
 
     const aksesCell = admin
-      ? `<div class="adm-all">✔ Semua modul (admin) · termasuk hapus data, kelola akun &amp; ubah book value budget</div>
+      ? `<div class="adm-all">${u.superadmin ? "👑 Superadmin · akun dilindungi, override TTD digital &amp; buka kunci GP, HPP selalu terbuka · " : ""}✔ Semua modul (admin) · termasuk hapus data, kelola akun &amp; ubah book value budget</div>
          <div class="adm-mod adm-mod-gp"><span class="adm-mlabel">🧮 GP Calculation</span><div class="adm-gp"><span class="badge b-purple">Tim Admin (semua GP)</span>
            <input data-kode="${u.id}" value="${esc(d.kode)}" maxlength="5" placeholder="kode sales" aria-label="Kode sales GP" /></div></div>`
       : `<div class="adm-akses ${st.hasAkses ? "" : "off"}">
@@ -234,15 +234,16 @@
     } else {
       btns.push(`<button class="btn primary" data-do="save" data-u="${u.id}" ${dirty(u) && !busy ? "" : "disabled"}>💾 Simpan</button>`);
       if (dirty(u)) btns.push(`<button class="btn light" data-do="undo" data-u="${u.id}" title="Batalkan perubahan">↺</button>`);
-      if (!self) btns.push(admin
+      const meSuper = !!W.me()?.superadmin;
+      if (!self && !u.superadmin && (admin || meSuper)) btns.push(admin
         ? `<button class="btn light" data-do="user" data-u="${u.id}">Jadikan user</button>`
-        : `<button class="btn light" data-do="admin" data-u="${u.id}">Jadikan admin</button>`);
-      if (!self) btns.push(`<button class="btn light danger-t" data-do="reject" data-u="${u.id}" title="Cabut akses: akun tidak bisa masuk dashboard">Nonaktifkan</button>`);
+        : `<button class="btn light" data-do="admin" data-u="${u.id}" title="Hanya superadmin yang bisa mengangkat admin">Jadikan admin</button>`);
+      if (!self && !u.superadmin) btns.push(`<button class="btn light danger-t" data-do="reject" data-u="${u.id}" title="Cabut akses: akun tidak bisa masuk dashboard">Nonaktifkan</button>`);
     }
 
     return `<tr class="${u.status === "pending" ? "row-yellow" : ""} ${dirty(u) ? "row-dirty" : ""}" data-row="${u.id}">
       <td><div class="adm-user"><span class="avatar ${admin ? "adm" : ""}">${esc(initials || "?")}</span><div>
-        <strong>${esc(u.nama)}</strong>${self ? ` <span class="muted">(Anda)</span>` : ""}
+        <strong>${esc(u.nama)}</strong>${u.superadmin ? ` <span class="badge b-purple" title="Superadmin">👑 Superadmin</span>` : ""}${self ? ` <span class="muted">(Anda)</span>` : ""}
         <div class="sub2">${esc(u.username || u.email)}${u.telepon ? ` · ${esc(u.telepon)}` : ""}</div>
         <div class="adm-badges"><span class="badge ${stCls}">${stLabel}</span><span class="badge ${admin ? "b-purple" : "b-blue"}">${admin ? "Admin" : "User"}</span></div>
         <div class="sub2" title="${u.approved_at && u.status === "approved" ? `Disetujui ${fmtDateTime(u.approved_at)}` : ""}">Daftar ${fmtDateTime(u.created_at)}</div>
