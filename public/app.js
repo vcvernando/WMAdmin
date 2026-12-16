@@ -171,7 +171,7 @@
     if (!me) return;
     $("#who").textContent = me.nama;
     const gp = gpKategori(me);
-    $("#whoRole").textContent = [me.role === "admin" ? "Admin" : "User", gp && me.role !== "admin" ? `GP ${GP_KATEGORI[gp]}` : ""].filter(Boolean).join(" · ");
+    $("#whoRole").textContent = [me.role === "admin" ? (me.superadmin ? "Superadmin" : "Admin") : "User", gp && me.role !== "admin" ? `GP ${GP_KATEGORI[gp]}` : ""].filter(Boolean).join(" · ");
     $("#sbAvatar").textContent = (me.nama || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
   }
 

@@ -1016,3 +1016,15 @@ table.gpx-f th { overflow: visible; text-overflow: clip; }
 .gp-notif li.new { background: #fff4f4; font-weight: 600; }
 .gp-notif li .sub2 { margin-left: 6px; font-weight: 400; }
 .gp-pill { background: var(--red, #c62828); color: #fff; }
+
+/* GP: tanda tangan digital */
+.gpx-sign tr.s td { vertical-align: middle; }
+.gpx-sign tr.s td img { display: block; margin: 0 auto; max-height: 44px; max-width: 128px; }
+.gpx-sign tr.s td i { display: block; font-style: normal; font-size: 6.5px; color: #555; line-height: 1.1; }
+.gp-ttdm canvas { width: 100%; aspect-ratio: 600 / 220; border: 1.5px dashed var(--line, #c9cfdb); border-radius: 10px; background: #fff; touch-action: none; cursor: crosshair; }
+.gp-ttdm-tabs { display: flex; gap: 6px; }
+.gp-ttdm-tabs .on { background: var(--brand, #1f5eff); color: #fff; border-color: transparent; }
+.gp-ttdm-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.gp-ttdm-prev { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.gp-ttdm-prev img { max-height: 56px; max-width: 220px; background: #fff; border: 1px solid #eee; border-radius: 6px; padding: 2px 6px; }
+.gp-ttdm .modal-foot { display: flex; gap: 8px; align-items: center; }
