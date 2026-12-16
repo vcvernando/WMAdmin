@@ -1059,7 +1059,10 @@
     printBox.innerHTML = printHtml(g);
     fitPrint();
     document.body.classList.add("gp-printing");
-    const done = () => { document.body.classList.remove("gp-printing"); window.removeEventListener("afterprint", done); };
+    // Nama file PDF = nomor GP (browser memakai judul halaman sebagai nama file)
+    const oldTitle = document.title;
+    document.title = noGp(g).replace(/[\\/:*?"<>|]+/g, "-");
+    const done = () => { document.body.classList.remove("gp-printing"); document.title = oldTitle; window.removeEventListener("afterprint", done); };
     window.addEventListener("afterprint", done);
     setTimeout(() => { window.print(); setTimeout(done, 1000); }, 50);
   }
@@ -1108,7 +1111,7 @@
       <div class="gpx-top">
         <div class="gpx-banner">GP calculation</div>
         <table class="gpx-f"><colgroup><col style="width:13%"><col style="width:18%"><col style="width:14%"><col style="width:16%"><col style="width:18%"><col style="width:21%"></colgroup>
-          <tr>${fv("Name Customer", g.customer, 1)}${fv("Project Code", g.project_code)}${fv("Tanggal Approval GP", fd(g.tgl_signed), 1)}</tr>
+          <tr>${fv("Name Customer", g.customer, 1)}${fv("Project Code", g.project_code)}${fv("Tanggal Cetak GP", fd(g.tgl_cetak || new Date().toISOString()), 1)}</tr>
           <tr>${fv("Description", g.deskripsi)}${fv("Termin", g.termin)}${fv("Tanggal Revisi GP", fd(g.tgl_revisi))}</tr>
           <tr>${fv("Kurs IDR USD", g.kurs ? nf.format(g.kurs) : "")}${fv("Deadline", fd(g.deadline))}${fv("Sales", g.sales || g.kode, 1)}</tr>
           <tr>${fv("Bendera", g.bendera)}${fv("Wapu/Non Wapu", g.wapu)}${fv("NO PO/SPK", g.no_po, 1)}</tr>
