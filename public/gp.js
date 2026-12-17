@@ -185,8 +185,21 @@
     return out;
   }
 
+  // Mode "Lihat sebagai": status & izin GP mengikuti akun yang ditiru (data tetap dibaca dengan sesi admin)
+  async function hppStatus() {
+    const r = await sb.rpc("gp_hpp_status");
+    const p = W.viewAsReal?.() ? me() : null;
+    if (r.error || !p) return r;
+    const d = { ...r.data };
+    d.akses = p.role === "admin" ? "tim_admin" : p.gp_peran || null;
+    d.izin = d.akses ? W.gpIzinOf(p) : {};
+    d.boleh = !!d.akses && !!d.izin.hpp_lihat;
+    d.superadmin = !!p.superadmin;
+    if (!d.boleh) d.terbuka_sampai = null;
+    return { data: d, error: null };
+  }
   async function refreshStatus() {
-    const { data, error } = await sb.rpc("gp_hpp_status");
+    const { data, error } = await hppStatus();
     if (error) throw error;
     st.akses = data.akses || null;
     st.boleh = !!data.boleh;
@@ -1828,7 +1841,7 @@
   async function notifCheck() {
     if (!me() || !W.aksesOf?.("gp")) return notifRender();
     try {
-      if (!NT.izin) { const r = await sb.rpc("gp_hpp_status"); NT.izin = r.data?.izin || {}; }
+      if (!NT.izin) { const r = await hppStatus(); NT.izin = r.data?.izin || {}; }
       NT.pic = !NT.izin.notif && me()?.gp_peran === "pembuat";
       NT.fin = !NT.izin.notif && !NT.pic && !!NT.izin.terima;
       if (!NT.izin.notif && !NT.pic && !NT.fin) { NT.list = []; return notifRender(); }
