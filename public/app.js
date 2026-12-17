@@ -290,7 +290,8 @@
       render();
       const late = state.rows.filter((r) => r.kirim === "late").length;
       const today = state.rows.filter((r) => r.kirim === "today").length;
-      if (late || today) toast(`🚚 ${late} PO terlambat kirim, ${today} PO harus dikirim hari ini.`, late ? "err" : "");
+      window.WM?.navBadge?.("selling", late, `${late} PO terlambat kirim`);
+      if (late || today) alertToast("selling", `🚚 ${late} PO terlambat kirim, ${today} PO harus dikirim hari ini.`, late ? "err" : "");
     } catch (err) {
       $("#listing tbody").innerHTML = `<tr><td colspan="11"><div class="error">Gagal memuat data: ${esc(authError(err))}</div></td></tr>`;
     }
@@ -1184,6 +1185,16 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (el.hidden = true), kind === "err" ? 6000 : 3500);
   }
+  function toastHide() { clearTimeout(toastTimer); $("#toast").hidden = true; }
+  // Peringatan otomatis saat data dimuat: hanya di modul asalnya & sekali per sesi (selama isinya sama)
+  function alertToast(mod, text, kind = "") {
+    let cur = document.body.dataset.mod;
+    if (!cur) { try { cur = localStorage.getItem("wm-module") || "selling"; } catch (_) { cur = "selling"; } }
+    if (cur !== mod) return;
+    const key = `wm-alert:${mod}`;
+    try { if (sessionStorage.getItem(key) === text) return; sessionStorage.setItem(key, text); } catch (_) { /* abaikan */ }
+    toast(text, kind);
+  }
   function countBy(rows, f) { return rows.reduce((m, r) => { const k = f(r); m[k] = (m[k] || 0) + 1; return m; }, {}); }
   function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
   function isoToday() { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; }
@@ -1275,7 +1286,7 @@
 
   // Dipakai modul lain (purchase.js, tracker.js)
   window.WM = {
-    sb, me: () => me, toast, esc, msg, authError, isoToday, fmtDate, fmtDateShort, fmtDateTime, ICON, exportXlsx,
+    sb, me: () => me, toast, toastHide, alertToast, esc, msg, authError, isoToday, fmtDate, fmtDateShort, fmtDateTime, ICON, exportXlsx,
     aksesOf, gpKategori, GP_KATEGORI, AKSES_MODUL, refreshPendingCount, renderWho,
     loadSelling: () => load(),
     // dipanggil admin.js setelah profil sendiri berubah

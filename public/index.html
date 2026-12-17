@@ -142,15 +142,15 @@
         <span class="act-group" id="sellingActions">
           <button id="btnAdd" class="btn primary">＋ Tambah PO</button>
           <button id="btnRefresh" class="btn ghost" title="Muat ulang data">⟳</button>
-          <button id="btnCsv" class="btn ghost" title="Unduh laporan Excel (.xlsx) sesuai filter">⬇ Excel</button>
-          <button id="btnPrint" class="btn ghost">🖨 Print</button>
+          <button id="btnCsv" class="btn ghost" data-more="Data" data-ml="⬇ Unduh Excel" title="Unduh laporan Excel (.xlsx) sesuai filter">⬇ Excel</button>
+          <button id="btnPrint" class="btn ghost" data-more="Data" data-ml="🖨 Print">🖨 Print</button>
         </span>
         <span class="act-group" id="payActions" hidden>
           <button id="payAddPo" class="btn primary">＋ PO</button>
           <button id="payAdd" class="btn primary">＋ Tagihan</button>
-          <button id="payVendors" class="btn ghost" title="Master vendor: termin, TOP, internal/eksternal">🏢</button>
           <button id="payRefresh" class="btn ghost" title="Muat ulang data">⟳</button>
-          <button id="payCsv" class="btn ghost" title="Unduh laporan Excel (.xlsx) sesuai filter">⬇ Excel</button>
+          <button id="payVendors" class="btn ghost" data-more="Master" data-ml="🏢 Master vendor" title="Master vendor: termin, TOP, internal/eksternal">🏢</button>
+          <button id="payCsv" class="btn ghost" data-more="Data" data-ml="⬇ Unduh Excel" title="Unduh laporan Excel (.xlsx) sesuai filter">⬇ Excel</button>
         </span>
         <span id="actAnchor" hidden></span>
         <span class="ro-badge" id="roBadge" hidden title="Akun Anda hanya boleh melihat modul ini">👁 Hanya lihat</span>
@@ -648,5 +648,6 @@
   <script src="gp.js"></script>
   <script src="budget.js"></script>
   <script src="admin.js"></script>
+  <script src="ui.js"></script>
 </body>
 </html>

@@ -232,7 +232,8 @@
       buildOptions();
       render();
       const late = st.rows.filter((r) => r.flags.includes("telat") || r.flags.includes("tertahan")).length;
-      if (late) toast(`🧾 ${late} PO tertahan bayar / tagihan lewat jadwal.`, "err");
+      W.navBadge?.("pay", late, `${late} PO tertahan bayar / tagihan lewat jadwal`);
+      if (late) W.alertToast("pay", `🧾 ${late} PO tertahan bayar / tagihan lewat jadwal.`, "err");
     } catch (err) {
       $("#payTable tbody").innerHTML = `<tr><td colspan="8"><div class="error">Gagal memuat data: ${esc(authError(err))}</div></td></tr>`;
     }
@@ -868,6 +869,7 @@
       el(m.asOf).hidden = !on;
     }
     $("#noAccess").hidden = !!mod;
+    if (document.body.dataset.mod !== (mod || "")) W.toastHide?.();
     document.body.dataset.mod = mod || "";
     const ro = !!mod && W.aksesOf(mod) === "lihat";
     document.body.classList.toggle("ro", ro);
