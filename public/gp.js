@@ -1345,7 +1345,7 @@
   function renderTg(msg = "", err = false) {
     const s = TG.st;
     $("#gpTgBody").innerHTML = `
-      <p class="hint">Notifikasi dikirim ke satu grup Telegram: GP baru diajukan, diproses, dicetak, diterima Finance, dikembalikan, plus pengingat bila GP belum diproses. <b>HPP &amp; laba tidak pernah dikirim.</b></p>
+      <p class="hint">Notifikasi ke satu grup Telegram hanya untuk: GP <b>diajukan</b>, <b>dicetak</b>, <b>diterima Finance</b>, <b>revisi</b>, diterima Finance (revisi), dan <b>pengingat</b> bila GP belum diproses (jam kerja Sen–Jum 08.00–17.00). <b>HPP &amp; laba tidak pernah dikirim.</b></p>
       <h3 class="sec-title">1. Token bot ${s.token_ada ? `<span class="badge b-green">tersimpan</span>` : `<span class="badge b-orange">belum</span>`}</h3>
       <p class="hint">Buat bot lewat <b>@BotFather</b> → /newbot → salin token. Token disimpan terenkripsi di server &amp; tidak bisa dilihat lagi dari aplikasi.</p>
       <div class="gp-tg-row"><input type="password" id="gpTgTok" autocomplete="off" placeholder="${s.token_ada ? "isi untuk mengganti token" : "123456789:AA..."}" /><button type="button" class="btn light" data-tg="tok">Simpan token</button></div>
@@ -1356,7 +1356,7 @@
         : `<p class="hint">Belum ada grup terdeteksi. Pastikan bot sudah masuk grup &amp; ada pesan baru di grup, lalu cari lagi.</p>`) : ""}
       <h3 class="sec-title">3. Pengaturan</h3>
       <label class="check"><input type="checkbox" id="gpTgAktif" ${s.aktif ? "checked" : ""} /> Notifikasi aktif</label>
-      <label>Pengingat bila GP belum diproses setelah (jam)<input type="number" id="gpTgJam" min="1" max="48" value="${+s.ingat_jam || 4}" /></label>
+      <label>Pengingat bila GP belum diproses setelah (jam kerja)<input type="number" id="gpTgJam" min="1" max="48" value="${+s.ingat_jam || 3}" /></label>
       ${s.terakhir?.length ? `<details><summary class="hint">Pesan terakhir</summary><ul class="gp-tg-log">${s.terakhir.map((l) => `<li><span class="sub2">${fmtDateTime(l.dibuat_at)} · ${esc(l.jenis)}</span> ${esc((l.pesan || "").replace(/<[^>]+>/g, ""))}</li>`).join("")}</ul></details>` : ""}
       <p class="auth-msg ${err ? "err" : ""}" role="alert">${esc(msg)}</p>
       <footer class="modal-foot"><button type="button" class="btn light" data-tg="tes" ${s.token_ada && s.chat_id ? "" : "disabled"}>Kirim pesan tes</button><span style="flex:1"></span><button type="button" class="btn light" data-gclose>Tutup</button><button type="button" class="btn primary" data-tg="simpan">Simpan</button></footer>`;
@@ -1385,7 +1385,7 @@
       if (a === "simpan") {
         const r = $('input[name="gpTgGrup"]:checked', mTg);
         const chat = r ? r.value : TG.st.chat_id, nama = r ? r.dataset.nama : TG.st.chat_nama;
-        const aktif = $("#gpTgAktif").checked, jam = +$("#gpTgJam").value || 4;
+        const aktif = $("#gpTgAktif").checked, jam = +$("#gpTgJam").value || 3;
         const { error } = await sb.rpc("gp_tg_set_grup", { p_chat: chat || "", p_nama: nama || "", p_aktif: aktif, p_ingat_jam: jam });
         if (error) return renderTg(authError(error), true);
         Object.assign(TG.st, { chat_id: chat, chat_nama: nama, aktif, ingat_jam: jam });
