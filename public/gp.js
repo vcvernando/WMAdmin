@@ -362,8 +362,8 @@
     { k: "admin", label: "Di Tim Admin", accent: "#1f5eff", f: (g) => g.status === "Diajukan" || g.status === "Diproses Admin" },
     { k: "cetak", label: "Dicetak, belum TTD", accent: "#7a3ff2", f: (g) => g.status === "Dicetak" },
     { k: "ttd", label: "Proses TTD", accent: "#d9730d", f: (g) => g.status === "Proses TTD" },
-    { k: "signed", label: "Signed, belum ke Finance", accent: "#1e8e4f", f: (g) => g.status === "Signed" },
-    { k: "fin", label: "Diserahkan ke Finance", accent: "#1e8e4f", f: (g) => g.status === "Diserahkan Finance" },
+    { k: "signed", label: "Signed, belum diterima Finance", accent: "#1e8e4f", f: (g) => g.status === "Signed" },
+    { k: "fin", label: "Diterima Finance", accent: "#1e8e4f", f: (g) => g.status === "Diserahkan Finance" },
     { k: "ceo", label: "Laba bersih < 10% · ajukan CEO", accent: "#c62828", hpp: true, f: (g) => g.r.ceo && g.status !== "Batal" && g.status !== "Diserahkan Finance" },
     { k: "late", label: "Perlu perhatian", accent: "#d9730d", f: (g) => g.late || g.kembar.length },
   ];
@@ -404,7 +404,7 @@
         + ` · otomatis berikutnya Senin ${fmtDate(`${nx.getFullYear()}-${String(nx.getMonth() + 1).padStart(2, "0")}-${String(nx.getDate()).padStart(2, "0")}`)} ±11.00</span>`);
     }
     if (lt) parts.push(chip("Stok item ledger", lt));
-    if (st.akses === "finance") parts.push(`<span class="gp-chip">👁 Akses Finance: hanya melihat GP</span>`);
+    if (st.akses === "finance") parts.push(`<span class="gp-chip">👁 Akses Finance: melihat semua GP &amp; konfirmasi terima dokumen</span>`);
     if (!can("semua_gp") && me()?.gp_kode) parts.push(`<span class="gp-chip">Menampilkan GP kode <strong>${esc(me().gp_kode)}</strong></span>`);
     if (!me()?.gp_kode && !isTim() && can("buat")) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di 👥 Kelola Akun &amp; Akses → kolom GP Calculation." : "Minta admin mengisinya di Kelola Akun &amp; Akses."}</span>`);
     $("#gpBanner").innerHTML = parts.join("");
@@ -442,7 +442,7 @@
     $("#gpCount").textContent = `${rows.length} dari ${all.length}`;
     const see = seeHpp();
     $("#gpTable").innerHTML = `<colgroup><col style="width:150px" /><col style="width:86px" /><col /><col style="width:118px" />${see ? `<col style="width:108px" />` : ""}<col style="width:128px" /><col style="width:170px" /><col style="width:112px" /><col style="width:150px" /></colgroup>
-      <thead><tr><th>No. GP</th><th>Dibuat</th><th>Customer / Project</th><th class="num">DPP (Rp)</th>${see ? `<th class="num">% Laba bersih</th>` : ""}<th>Status</th><th>Posisi TTD</th><th>Ke Finance</th><th>Perhatian</th></tr></thead>
+      <thead><tr><th>No. GP</th><th>Dibuat</th><th>Customer / Project</th><th>No PO</th><th class="num">DPP (Rp)</th>${see ? `<th class="num">% Laba bersih</th>` : ""}<th>Status</th><th>Posisi TTD</th><th>Ke Finance</th><th>Perhatian</th></tr></thead>
       <tbody>${rows.map((g) => rowHtml(g, see)).join("")}</tbody>`;
     $("#gpEmpty").hidden = rows.length > 0;
   }
@@ -463,12 +463,14 @@
       <td><strong class="mono-sm">${esc(noGp(g))}</strong></td>
       <td>${short(g.created_at.slice(0, 10))}<span class="ell sub2">${esc(g.kode)}</span></td>
       <td><span class="ell" title="${esc(g.customer)}"><strong>${esc(g.customer || "–")}</strong></span><span class="ell sub2" title="${esc(g.deskripsi)}">${esc([g.project_code, g.deskripsi].filter(Boolean).join(" · ") || "")}</span></td>
+      <td><span class="ell mono-sm" title="${esc(g.no_po || "")}">${esc((g.no_po || "").trim() || "–")}</span></td>
       <td class="num">${g.lines.length ? rp(g.r.dpp) : dash}</td>
       ${see ? `<td class="num">${net}</td>` : ""}
       <td><span class="badge ${STATUS[g.status]}">${esc(g.status)}</span></td>
       <td>${ttdChips(g)}</td>
       <td>${g.tgl_serah_finance ? `<span class="gp-done">✔ ${short(g.tgl_serah_finance)}</span><span class="ell sub2">${esc(g.penerima_finance || "")}</span>`
-        : can("serah") && ["Dicetak", "Proses TTD", "Signed"].includes(g.status) ? `<label class="gp-serah" title="Centang bila dokumen fisik sudah diserahkan ke Finance"><input type="checkbox" data-serah="${g.id}" /> Diserahkan</label>` : dash}</td>
+        : can("terima") && ["Dicetak", "Proses TTD", "Signed"].includes(g.status) ? `<label class="gp-serah" title="Centang bila dokumen fisik GP sudah diterima Finance"><input type="checkbox" data-serah="${g.id}" /> Terima</label>`
+        : ["Dicetak", "Proses TTD", "Signed"].includes(g.status) ? `<span class="sub2">menunggu Finance</span>` : dash}</td>
       <td>${g.late ? `<span class="gp-late">⚠ ${g.umur} hari ${LATE_TXT[g.status]}</span>` : ""}${g.kembar.length ? `<span class="gp-late gp-kembar" title="${esc(g.kembar.map((k) => `${noGp(k.g)}: ${k.alasan}`).join("\n"))}">⚠ Potensi kembar: ${esc(g.kembar.map((k) => noGp(k.g)).join(", "))}</span>` : ""}</td>
     </tr>`;
   }
@@ -805,7 +807,7 @@
   function renderProses() {
     const h = F.h, box = $("#gpfProses");
     if (!F.id || !["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) { box.innerHTML = ""; return; }
-    const tim = can("serah");
+    const tim = can("serah"), fin = can("terima");
     const cfg = st.cfg;
     const d = (k) => esc(h[k] || "");
     const ttdEd = tim && h.status !== "Diserahkan Finance";
@@ -817,11 +819,11 @@
         </div>
         ${ttdEd ? `<button type="button" class="btn light" data-fact="ttd">Simpan tanggal TTD</button>` : ""}
         <p class="hint">Dicetak ${h.tgl_cetak ? fmtDateTime(h.tgl_cetak) : "–"}${h.tgl_signed ? ` · Signed ${fmtDate(h.tgl_signed)}` : ""}</p></div>
-      <div><h3>Serah ke Finance</h3>
-        ${h.status === "Diserahkan Finance" ? `<p>Diserahkan ${fmtDate(h.tgl_serah_finance)} · diterima <strong>${esc(h.penerima_finance)}</strong></p>`
-          : tim ? `<div class="gp-ttd-grid"><label>Tanggal<input type="date" name="serah_tgl" value="${isoToday()}" /></label><label class="span2">Penerima di Finance <span class="hint">(opsional)</span><input name="serah_penerima" placeholder="Tim Finance" /></label></div>
-            <button type="button" class="btn primary" data-fact="serah">✔ Sudah diserahkan ke Finance</button>`
-          : `<p class="hint">Dicatat Tim Admin setelah dokumen fisik diserahkan ke Finance.</p>`}</div></div>`;
+      <div><h3>Diterima Finance</h3>
+        ${h.status === "Diserahkan Finance" ? `<p>Diterima ${fmtDate(h.tgl_serah_finance)} oleh <strong>${esc(h.penerima_finance)}</strong></p>`
+          : fin ? `<div class="gp-ttd-grid"><label>Tanggal terima<input type="date" name="serah_tgl" value="${isoToday()}" /></label><label class="span2">Diterima oleh <span class="hint">(kosong = nama akun Anda)</span><input name="serah_penerima" placeholder="${esc(me()?.nama || "Tim Finance")}" /></label></div>
+            <button type="button" class="btn primary" data-fact="serah">✔ Dokumen fisik sudah diterima</button>`
+          : `<p class="hint">Dikonfirmasi oleh Finance setelah dokumen fisik GP diterima.</p>`}</div></div>`;
   }
 
   // GP dibuat Tim Admin untuk PIC lain => PIC yang menyetujui & menandatangani
@@ -1091,7 +1093,7 @@
     const { error } = await sb.rpc("gp_aksi", { p_id: F.id, p_aksi: "serah", p_data: { tanggal: f.serah_tgl.value, penerima } });
     busy(false);
     if (error) return fmsg(authError(error));
-    toast("GP tercatat diserahkan ke Finance.");
+    toast("GP tercatat diterima Finance.");
     mForm.hidden = true;
     load();
   }
@@ -1171,9 +1173,10 @@
     if (!el) return;
     el.style.zoom = "";
     const old = printBox.style.cssText;
-    printBox.style.cssText = "display:block;position:absolute;left:-10000px;top:0;width:277mm";
-    const mm = printBox.offsetWidth / 277;
-    const h = el.scrollHeight, maxH = 186 * mm;
+    // area cetak: A4 landscape 297x210mm, padding 11/9mm, zoom 0.94 (lihat CSS #gpPrint) => lebar layout ~292mm, tinggi ~205mm
+    printBox.style.cssText = "display:block;position:absolute;left:-10000px;top:0;width:292mm;padding:0";
+    const mm = printBox.offsetWidth / 292;
+    const h = el.scrollHeight, maxH = 200 * mm;
     printBox.style.cssText = old;
     if (h <= maxH) return;
     const z = maxH / h;
@@ -1677,11 +1680,11 @@
   $("#gpTable").addEventListener("change", async (e) => {
     const cb = e.target.closest("[data-serah]"); if (!cb) return;
     const g = st.headers.find((h) => h.id === +cb.dataset.serah);
-    if (!confirm(`Tandai GP ${g ? noGp(g) : ""} sudah diserahkan ke Finance hari ini?`)) { cb.checked = false; return; }
+    if (!confirm(`Konfirmasi dokumen fisik GP ${g ? noGp(g) : ""} sudah DITERIMA Finance hari ini?`)) { cb.checked = false; return; }
     cb.disabled = true;
     const { error } = await sb.rpc("gp_aksi", { p_id: +cb.dataset.serah, p_aksi: "serah", p_data: { tanggal: isoToday() } });
     if (error) { cb.checked = false; cb.disabled = false; return toast(authError(error), "err"); }
-    toast("GP tercatat diserahkan ke Finance ✔");
+    toast("GP tercatat diterima Finance ✔");
     load();
   });
   document.addEventListener("keydown", (e) => {
@@ -1711,16 +1714,18 @@
     try {
       if (!NT.izin) { const r = await sb.rpc("gp_hpp_status"); NT.izin = r.data?.izin || {}; }
       NT.pic = !NT.izin.notif && me()?.gp_peran === "pembuat";
-      if (!NT.izin.notif && !NT.pic) { NT.list = []; return notifRender(); }
-      const q = sb.from("gp_header").select("id,no_gp,revisi,kode,dibuat_nama,dibuat_admin,customer,project_code,tgl_diajukan,created_at,status");
+      NT.fin = !NT.izin.notif && !NT.pic && !!NT.izin.terima;
+      if (!NT.izin.notif && !NT.pic && !NT.fin) { NT.list = []; return notifRender(); }
+      const q = sb.from("gp_header").select("id,no_gp,revisi,kode,dibuat_nama,dibuat_admin,customer,project_code,tgl_diajukan,tgl_cetak,created_at,status");
       const { data: raw, error } = NT.pic
         ? await q.eq("status", "Draft").eq("dibuat_oleh", me().id).not("dibuat_admin", "is", null).order("created_at", { ascending: false }).limit(50)
+        : NT.fin ? await q.in("status", ["Dicetak", "Proses TTD", "Signed"]).order("tgl_cetak", { ascending: false }).limit(50)
         : await q.eq("status", "Diajukan").order("tgl_diajukan", { ascending: false }).limit(50);
       if (error) return;
-      const data = NT.pic ? raw.map((g) => ({ ...g, tgl_diajukan: g.created_at })) : raw;
+      const data = NT.pic ? raw.map((g) => ({ ...g, tgl_diajukan: g.created_at })) : NT.fin ? raw.map((g) => ({ ...g, tgl_diajukan: g.tgl_cetak })) : raw;
       NT.seen = NT.seen ?? (localStorage.getItem(seenKey()) || "");
       const baru = data.filter((g) => !NT.known?.has(g.id));
-      if (NT.known && baru.length && document.visibilityState) toast(NT.pic ? `🔔 ${baru.length} GP dibuatkan Tim Admin, menunggu persetujuan Anda: ${baru.map((g) => g.no_gp).join(", ")}` : `🔔 ${baru.length} GP baru diajukan: ${baru.map((g) => `${g.no_gp} (${g.dibuat_nama || g.kode})`).join(", ")}`);
+      if (NT.known && baru.length && document.visibilityState) toast(NT.fin ? `🔔 ${baru.length} GP sudah dicetak, siap diterima Finance: ${baru.map((g) => g.no_gp).join(", ")}` : NT.pic ? `🔔 ${baru.length} GP dibuatkan Tim Admin, menunggu persetujuan Anda: ${baru.map((g) => g.no_gp).join(", ")}` : `🔔 ${baru.length} GP baru diajukan: ${baru.map((g) => `${g.no_gp} (${g.dibuat_nama || g.kode})`).join(", ")}`);
       NT.known = new Set(data.map((g) => g.id));
       NT.list = data;
       notifRender();
@@ -1734,13 +1739,13 @@
     if (badge) { badge.textContent = n; badge.hidden = !n; }
     const box = $("#gpNotif");
     if (!box) return;
-    if (!NT.list.length || !(NT.izin?.notif || NT.pic)) { box.hidden = true; return; }
+    if (!NT.list.length || !(NT.izin?.notif || NT.pic || NT.fin)) { box.hidden = true; return; }
     const un = new Set(notifUnseen().map((g) => g.id));
     box.hidden = false;
-    box.innerHTML = `<div class="gp-notif-h"><strong>🔔 ${NT.list.length} GP ${NT.pic ? "dibuatkan Tim Admin, menunggu persetujuan &amp; TTD Anda" : "menunggu Tim Admin"}</strong>${un.size ? ` <span class="badge b-red">${un.size} baru</span>` : ""}
+    box.innerHTML = `<div class="gp-notif-h"><strong>🔔 ${NT.list.length} GP ${NT.fin ? "sudah dicetak, menunggu diterima Finance" : NT.pic ? "dibuatkan Tim Admin, menunggu persetujuan &amp; TTD Anda" : "menunggu Tim Admin"}</strong>${un.size ? ` <span class="badge b-red">${un.size} baru</span>` : ""}
         ${un.size ? `<button type="button" class="btn light sm" data-nseen>Tandai sudah dilihat</button>` : ""}</div>
       <ul>${NT.list.slice(0, 6).map((g) => `<li class="${un.has(g.id) ? "new" : ""}" data-nopen="${g.id}"><b>${esc(g.revisi ? `${g.no_gp}-R${g.revisi}` : g.no_gp)}</b> · ${esc(NT.pic ? `dari ${g.dibuat_admin}` : g.dibuat_nama || g.kode)} · ${esc(g.customer || "–")}${g.project_code ? ` · ${esc(g.project_code)}` : ""}
-        <span class="sub2">${g.tgl_diajukan ? fmtDateTime(g.tgl_diajukan) : ""}</span></li>`).join("")}${NT.list.length > 6 ? `<li class="sub2">+${NT.list.length - 6} lainnya${NT.pic ? "" : ` — lihat KPI "Di Tim Admin"`}</li>` : ""}</ul>`;
+        <span class="sub2">${g.tgl_diajukan ? fmtDateTime(g.tgl_diajukan) : ""}</span></li>`).join("")}${NT.list.length > 6 ? `<li class="sub2">+${NT.list.length - 6} lainnya${NT.pic || NT.fin ? "" : ` — lihat KPI "Di Tim Admin"`}</li>` : ""}</ul>`;
   }
   function notifSeen() {
     NT.seen = NT.list.reduce((m, g) => ((g.tgl_diajukan || "") > m ? g.tgl_diajukan : m), NT.seen || "");

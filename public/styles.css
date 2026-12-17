@@ -756,8 +756,10 @@ body[data-mod="admin"] #pendingBanner { display: none !important; }
   body.gp-printing > :not(#gpPrint) { display: none !important; }
   body.gp-printing .gpp-t tr, body.gp-printing .gpp-bottom, body.gp-printing .gpp-sign, body.gp-printing .gpp-fin { break-inside: avoid; }
   body.gp-printing #app, body.gp-printing .modal, body.gp-printing .drawer, body.gp-printing .toast, body.gp-printing .auth-screen { display: none !important; }
-  body.gp-printing #gpPrint { display: block !important; }
+  body.gp-printing #gpPrint { display: block !important; page: gpcetak; padding: 9mm 11mm 8mm; zoom: 0.94; }
 }
+/* margin 0 di halaman GP: header/footer browser (tanggal, URL) tidak ikut tercetak; jarak aman lewat padding */
+@page gpcetak { size: A4 landscape; margin: 0; }
 .gpp { color: #111; font: 9.5px/1.35 Inter, Arial, sans-serif; display: grid; gap: 7px; }
 .gpp-head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #111; padding-bottom: 5px; }
 .gpp-head h1 { margin: 0; font: 700 16px Poppins, Inter, Arial, sans-serif; letter-spacing: 1px; }
