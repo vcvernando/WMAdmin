@@ -1240,7 +1240,7 @@
       <div class="gpx-sign"><div>Approved By,</div>
         <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(([, , img, at]) => `<td>${img ? `<img src="${img}" alt="" /><i>Signed digitally ${esc(fmtDateTime(at))}</i>` : ""}</td>`).join("")}</tr>
         <tr>${sign.map(([, v]) => `<td>${esc(v || "")}</td>`).join("")}</tr></table></div>
-      <div class="gpp-foot"><span>Dicetak dari WM Admin · ${fmtDateTime(new Date().toISOString())} · ${esc(me()?.nama || "")}${cfg.item_tanggal ? ` · HPP per ${fmtDate(cfg.item_tanggal)}` : ""}</span><span>Diterima Finance: nama ____________ tgl ________ paraf ______</span></div>
+      <div class="gpp-foot"><span>Dicetak dari WM Admin · ${fmtDateTime(new Date().toISOString())} · ${esc(me()?.nama || "")}${cfg.item_tanggal ? ` · HPP per ${fmtDate(cfg.item_tanggal)}` : ""}</span></div>
     </div>`;
   }
 
