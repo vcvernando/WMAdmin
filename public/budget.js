@@ -120,9 +120,9 @@
   actions.hidden = true;
   actions.innerHTML = `<button class="btn primary" data-bact="up" data-bedit>⬆ Unggah stok</button>
     <button class="btn light" data-bact="manual" data-bedit>＋ Input manual</button>
-    <button class="btn ghost" data-bact="set" data-badmin title="Book value & ambang waspada">⚙ Book value</button>
     <button class="btn ghost" data-bact="refresh" title="Muat ulang">⟳</button>
-    <button class="btn ghost" data-bact="xlsx" title="Unduh rekap Excel">⬇ Excel</button>`;
+    <button class="btn ghost" data-bact="set" data-badmin data-more="Pengaturan" data-ml="⚙ Book value &amp; ambang" title="Book value & ambang waspada">⚙ Book value</button>
+    <button class="btn ghost" data-bact="xlsx" data-more="Data" data-ml="⬇ Unduh rekap Excel" title="Unduh rekap Excel">⬇ Excel</button>`;
   $("#actAnchor").before(actions);
 
   const asOf = document.createElement("span");
