@@ -1201,3 +1201,13 @@ table.gpx-f th { overflow: visible; text-overflow: clip; }
 .va-pick-t { display: grid; gap: 2px; min-width: 0; }
 .va-pick-t .sub2 { white-space: normal; }
 body.va-on .sb-user { outline: 2px dashed #e0a800; outline-offset: 2px; border-radius: 10px; }
+
+/* Notifikasi & daftar tidak saling menutupi: kartu daftar punya tinggi minimum, halaman bisa di-scroll */
+.gp-notif-d[open] > ul { max-height: 150px; overflow-y: auto; }
+@media (min-width: 1100px) and (min-height: 600px) {
+  .main { overflow-y: auto; }
+  .main > .card.grow { min-height: 340px; }
+}
+@media (min-width: 1100px) and (max-width: 1439px) {
+  #filtersCard .filter-row { grid-template-columns: minmax(220px, 2fr) repeat(4, minmax(0, 1fr)); }
+}
