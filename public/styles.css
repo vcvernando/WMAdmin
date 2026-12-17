@@ -1036,3 +1036,11 @@ table.gpx-f th { overflow: visible; text-overflow: clip; }
 .gp-dup li { line-height: 1.6; }
 .gp-dup li .btn { margin-left: 6px; }
 .gp-kembar { display: block; margin-top: 2px; }
+
+/* GP: pengaturan Telegram */
+.gp-tg .sec-title { margin: 6px 0 0; display: flex; gap: 8px; align-items: center; }
+.gp-tg-row { display: flex; gap: 8px; }
+.gp-tg-row input { flex: 1; }
+.gp-tg-list, .gp-tg-log { margin: 0; padding-left: 4px; list-style: none; display: grid; gap: 4px; }
+.gp-tg-log li { font-size: 12px; }
+.gp-tg .modal-foot { display: flex; gap: 8px; align-items: center; }
