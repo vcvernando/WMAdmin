@@ -329,20 +329,21 @@
     $("#payTable tbody").innerHTML = rows.map((r) => {
       const tone = r.selesai ? "row-done" : r.flags.includes("telat") || r.flags.includes("tertahan") || r.flags.includes("cek") ? "row-red"
         : r.flags.includes("basi") || r.flags.includes("ajukan") ? "row-yellow" : "";
-      const shown = r.flags.filter((f) => !["cek", "mingguini"].includes(f)).slice(0, 2);
+      // "dokumen" sudah terlihat dari ikon INV/FP/SJ/PO di kolom Pembayaran
+      const flg = r.flags.filter((f) => !["cek", "mingguini", "dokumen"].includes(f));
+      const shown = flg.slice(0, 1), more = flg.slice(1);
       return `<tr class="${tone}" data-rid="${r.id}">
         <td>${r.tgl_po ? fmtDateShort(r.tgl_po) : dash}</td>
         <td><span class="ell" title="${esc(r.no_po)}"><strong>${esc(r.no_po)}</strong></span>
             <span class="ell sub2" title="${esc(r.principal)}">${r.internal ? `<span class="badge b-gray">Internal</span> ` : ""}${esc(r.principal || "–")}</span></td>
         <td><span class="ell" title="${esc(r.item)}">${esc(r.item || "–")}</span><span class="ell sub2">${esc(r.qty || "")}${r.no_aju ? ` · AJU ${esc(r.no_aju)}` : ""}</span></td>
         <td>${r.status ? `<span class="badge ${PO_STATUS[r.status] || "b-gray"}">${esc(r.status)}</span>` : `<span class="badge b-gray">Tagihan tanpa PO</span>`} ${terminBadge(r)}
-            ${shown.length ? `<div class="tags">${shown.map((f) => `<span class="badge ${FLAG[f].badge}">${FLAG[f].label}</span>`).join(" ")}</div>` : ""}</td>
+            ${shown.length ? `<div class="tags">${shown.map((f) => `<span class="badge ${FLAG[f].badge}">${FLAG[f].label}</span>`).join(" ")}${more.length ? ` <span class="badge b-gray" title="${esc(more.map((f) => FLAG[f].label).join("\n"))}">+${more.length}</span>` : ""}</div>` : ""}</td>
         <td>${payCell(r)}</td>
         <td class="c-upd"><span class="clamp2" title="${esc(r.update_terakhir)}">${esc(r.update_terakhir || "")}</span>
             <span class="sub2">${r.tgl_update ? `${fmtDateShort(r.tgl_update)} · ${r.umur} hr lalu` : r.kind === "po" ? "tgl update kosong" : ""}${r.sumber === "email" ? " · ✉" : ""}</span></td>
         <td class="num">${r.kind === "po" ? `<input type="checkbox" data-pdone ${r.selesai ? "checked" : ""} title="${r.selesai ? "Sudah selesai" : "Centang bila selesai"}" />` : ""}</td>
         <td class="no-print"><div class="acts">
-          <button class="act view" data-pact="view" title="View">${ICON.view}</button>
           <button class="act edit" data-pact="edit" title="Edit">${ICON.edit}</button>
           ${r.kind === "po" ? `<button class="act" data-pact="addpay" title="Tambah tagihan untuk PO ini">＋Rp</button>` : ""}
           ${isAdmin ? `<button class="act del" data-pact="del" title="Hapus">${ICON.del}</button>` : ""}

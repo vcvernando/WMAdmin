@@ -302,7 +302,6 @@
               <span class="sub2">${r.tgl_update ? `${short(r.tgl_update)} · ${r.umur} hr lalu` : "tgl update kosong"}${r.sumber === "email" ? " · ✉" : ""}</span></td>
           <td class="num"><input type="checkbox" data-tdone ${r.selesai ? "checked" : ""} title="${r.selesai ? "Sudah selesai" : "Centang bila selesai"}" /></td>
           <td class="no-print"><div class="acts">
-            <button class="act view" data-tact="view" title="View">${ICON.view}</button>
             <button class="act edit" data-tact="edit" title="Edit">${ICON.edit}</button>
             ${isAdmin ? `<button class="act del" data-tact="del" title="Hapus">${ICON.del}</button>` : ""}
           </div></td>

@@ -1145,3 +1145,43 @@ table.gpx-f th { overflow: visible; text-overflow: clip; }
 .rem-list { grid-template-columns: minmax(0, 1fr); }
 .rem-item { grid-template-columns: minmax(0, 1fr); }
 .modal-panel.gp-panel:has(.gp-ftabs) { min-height: min(680px, calc(100vh - 32px)); align-content: start; }
+
+/* ===== Tahap 3: tabel jadi kartu di HP ===== */
+@media (max-width: 700px) {
+  table.mcard { min-width: 0 !important; width: 100% !important; table-layout: auto !important; border-collapse: separate; }
+  table.mcard colgroup, table.mcard thead { display: none; }
+  table.mcard, table.mcard tbody { display: block; }
+  table.mcard tbody { display: grid; gap: 8px; }
+  table.mcard tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; background: #fff; }
+  table.mcard tr.row-red { border-left-color: var(--red); }
+  table.mcard tr.row-yellow { border-left-color: #e0b100; }
+  table.mcard tr.row-done { opacity: .75; }
+  table.mcard td { display: block; padding: 0 !important; border: 0 !important; min-width: 0; text-align: left !important; white-space: normal; height: auto; }
+  table.mcard td::before { content: attr(data-label); display: block; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin-bottom: 1px; }
+  table.mcard td[data-label=""]::before, table.mcard td[data-mc="title"]::before, table.mcard td[data-mc="act"]::before { display: none; }
+  table.mcard td[data-mc="title"] { grid-column: 1 / -1; order: -1; font-size: 13.5px; }
+  table.mcard td[data-mc="wide"] { grid-column: 1 / -1; }
+  table.mcard td[data-mc="act"] { grid-column: 1 / -1; display: flex; justify-content: flex-end; border-top: 1px dashed var(--line) !important; padding-top: 6px !important; }
+  table.mcard td.mc-empty { display: none; }
+  table.mcard td .ell { white-space: normal; overflow: visible; display: block; }
+  table.mcard td .clamp2 { -webkit-line-clamp: 3; }
+  .table-wrap:has(> table.mcard), .scroll:has(> table.mcard) { overflow: visible !important; }
+  table.mcard .acts { gap: 8px; }
+  table.mcard .acts .act { width: 36px; height: 36px; }
+}
+@media (max-width: 700px) {
+  table.mcard tr { grid-auto-flow: row dense; }
+  table.mcard td { background: transparent !important; }
+  table.mcard tr.row-red { background: #fff6f6; }
+  table.mcard tr.row-yellow { background: #fffbea; }
+  table.mcard td[data-mc="title"] strong, table.mcard td[data-mc="title"] .mono-sm { font-size: 14px; }
+  #admTable.mcard td { overflow-wrap: anywhere; }
+  #admTable.mcard td * { max-width: 100%; }
+}
+@media (max-width: 700px) {
+  #admTable.mcard .adm-mod { flex-wrap: wrap; }
+  #admTable.mcard .adm-mod-gp .adm-gp { width: 100%; }
+  #admTable.mcard [class*="adm-"] { min-width: 0; max-width: 100%; }
+  #admTable.mcard .adm-mod-gp { display: flex; flex-wrap: wrap; }
+  #admTable.mcard td[data-mc="act"] > * { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+}

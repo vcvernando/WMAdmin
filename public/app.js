@@ -736,7 +736,6 @@
         <td class="c-status"><span class="badge ${STATUS[r.status].badge}">${r.status}</span>${tags ? `<div class="tags">${tags}</div>` : ""}</td>
         <td class="num c-age ${r.age > 30 ? "age-old" : ""}">${r.age != null ? `${r.age}hr` : dash}</td>
         <td class="no-print"><div class="acts">
-          <button class="act view" data-act="view" title="View">${ICON.view}</button>
           <button class="act edit" data-act="edit" title="Edit">${ICON.edit}</button>
           ${r.terkirim && !r.selesai ? `<button class="act done" data-act="done" title="Sudah terkirim – centang Selesai">${ICON.done}</button>` : ""}
           ${isAdmin ? `<button class="act del" data-act="del" title="Hapus">${ICON.del}</button>` : ""}
