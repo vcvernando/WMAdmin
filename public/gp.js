@@ -640,7 +640,7 @@
     if (F.id && h.status === "Draft" && h.dibuat_admin) banner += me()?.gp_peran === "pembuat"
       ? `<div class="gp-fbanner warn">✍ GP ini dibuatkan ${esc(h.dibuat_admin)} (Tim Admin) atas nama Anda. Periksa isinya, lalu klik <b>Setujui &amp; ajukan</b> untuk menandatangani secara digital.</div>`
       : `<div class="gp-fbanner">⏳ Menunggu persetujuan &amp; tanda tangan digital ${esc(h.dibuat_nama || h.kode)}.</div>`;
-    if (F.id && h.ttd_iam_manual && h.status !== "Draft") banner += `<div class="gp-fbanner">Diajukan tanpa TTD digital (override superadmin): kotak IAM ditandatangani manual.</div>`;
+    if (F.id && h.ttd_iam_manual && h.status !== "Draft") banner += `<div class="gp-fbanner">Diproses tanpa TTD digital: kotak IAM ditandatangani fisik di dokumen cetak.</div>`;
     if (F.id && isTim() && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) banner += `<div class="gp-fbanner warn">GP ini sudah dicetak. Menyimpan perubahan membuat revisi R${(h.revisi || 0) + 1}: versi lama disimpan, GP perlu dicetak &amp; ditandatangani ulang, lalu diserahkan lagi ke Finance.</div>`;
 
     $("#gpForm").innerHTML = `
@@ -845,8 +845,8 @@
       if (!F.id || h.status === "Draft") {
         btn.push(`<button type="button" class="btn light" data-fact="simpan">Simpan draft</button>`);
         if (atasNama()) {
-          if (st.super) btn.push(`<button type="button" class="btn light" data-fact="ajukanmanual" title="Override superadmin: kotak IAM ditandatangani manual">Ajukan tanpa TTD digital</button>`);
-          btn.push(`<button type="button" class="btn primary" data-fact="simpan" title="PIC mendapat notifikasi untuk memeriksa, menyetujui &amp; menandatangani">Simpan &amp; minta persetujuan PIC</button>`);
+          btn.push(`<button type="button" class="btn light" data-fact="simpan" title="PIC mendapat notifikasi untuk memeriksa, menyetujui &amp; menandatangani digital">Simpan &amp; minta TTD digital PIC</button>`);
+          if (can("cetak")) btn.push(`<button type="button" class="btn primary" data-fact="ajukanmanual" title="Tanpa TTD digital: kotak IAM ditandatangani fisik oleh PIC di dokumen cetak">🖨 Simpan &amp; cetak (TTD fisik)</button>`);
         } else btn.push(`<button type="button" class="btn primary" data-fact="ajukan">${F.id && h.dibuat_admin && me()?.gp_peran === "pembuat" ? "✍ Setujui &amp; ajukan (TTD digital)" : "Simpan &amp; ajukan ke Tim Admin"}</button>`);
       } else {
         const rev = ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status);
@@ -936,8 +936,8 @@
     }
     if (a === "ajukan") return simpan({ ajukan: true });
     if (a === "ajukanmanual") {
-      if (!confirm("Ajukan tanpa tanda tangan digital PIC? Kotak IAM di cetakan harus ditandatangani manual. Tercatat di riwayat sebagai override superadmin.")) return;
-      return simpan({ ajukan: true, tanpaTtd: true });
+      if (!confirm("Proses & cetak tanpa tanda tangan digital PIC? Kotak IAM ditandatangani fisik di dokumen cetak. Tercatat di riwayat GP.")) return;
+      return simpan({ ajukan: true, tanpaTtd: true, cetak: true });
     }
     if (a === "bukakunci") return aksiStatus("buka_kunci");
     if (a === "cetak") return simpan({ cetak: true });
@@ -1235,7 +1235,7 @@
         </div>
       </div>
       <div class="gpx-sign"><div>Approved By,</div>
-        <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(([, , img, at], i) => `<td>${img ? `<img src="${img}" alt="" /><i>Signed digitally ${esc(fmtDateTime(at))}</i>` : i === 0 && g.ttd_iam_manual ? `<i>TTD manual</i>` : ""}</td>`).join("")}</tr>
+        <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(([, , img, at]) => `<td>${img ? `<img src="${img}" alt="" /><i>Signed digitally ${esc(fmtDateTime(at))}</i>` : ""}</td>`).join("")}</tr>
         <tr>${sign.map(([, v]) => `<td>${esc(v || "")}</td>`).join("")}</tr></table></div>
       <div class="gpp-foot"><span>Dicetak dari WM Admin · ${fmtDateTime(new Date().toISOString())} · ${esc(me()?.nama || "")}${cfg.item_tanggal ? ` · HPP per ${fmtDate(cfg.item_tanggal)}` : ""}</span><span>Diterima Finance: nama ____________ tgl ________ paraf ______</span></div>
     </div>`;
