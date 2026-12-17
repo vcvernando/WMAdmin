@@ -47,6 +47,8 @@
     ["notif", "Notifikasi GP baru diajukan", { hs: 0, mrp: 0, tim_admin: 1, finance: 0 }],
   ];
   const capVal = (kat, izin, k) => { const c = GP_CAPS.find((x) => x[0] === k); return izin && k in izin ? !!izin[k] : !!c[2][kat]; };
+  // izin GP efektif sebuah akun (sama dengan gp_izin() di database) — dipakai mode "Lihat sebagai"
+  W.gpIzinOf = (p) => Object.fromEntries(GP_CAPS.map(([k]) => [k, p?.role === "admin" ? true : !p?.gp_peran ? false : capVal(W.gpKategori(p), p.gp_izin, k)]));
   // Checklist izin GP yang bisa diubah admin (✓ default kategori, ✎ = diubah khusus akun ini)
   function gpInfo(kat, izin, uid) {
     if (!kat) return `<div class="adm-gpinfo muted">Tanpa akses GP: menu GP Calculation tidak tampil.</div>`;
@@ -235,6 +237,7 @@
     } else {
       btns.push(`<button class="btn primary" data-do="save" data-u="${u.id}" ${dirty(u) && !busy ? "" : "disabled"}>💾 Simpan</button>`);
       if (dirty(u)) btns.push(`<button class="btn light" data-do="undo" data-u="${u.id}" title="Batalkan perubahan">↺</button>`);
+      if (u.id !== W.me()?.id) btns.push(`<button class="btn light" data-do="viewas" data-u="${u.id}" title="Lihat tampilan aplikasi seperti akun ini (hanya lihat, perubahan disimpan dulu bila ada)">👁 Lihat sebagai</button>`);
       const meSuper = !!W.me()?.superadmin;
       if (!self && !u.superadmin && (admin || meSuper)) btns.push(admin
         ? `<button class="btn light" data-do="user" data-u="${u.id}">Jadikan user</button>`
@@ -293,6 +296,10 @@
     const id = b.dataset.u, act = b.dataset.do;
     const u = st.rows.find((x) => x.id === id); if (!u) return;
     if (act === "undo") { st.draft.delete(id); render(); return; }
+    if (act === "viewas") {
+      if (dirty(u) && !confirm("Ada perubahan akses yang belum disimpan. Lanjut tanpa menyimpan? (tampilan memakai akses yang sudah tersimpan)")) return;
+      W.viewAs(u); return;
+    }
     if (act === "reject") {
       const t = u.status === "pending" ? "Tolak pendaftaran akun ini?" : `Nonaktifkan akun ${u.nama}? Pemilik akun tidak bisa masuk dashboard sampai di-approve lagi.`;
       if (!confirm(t)) return;

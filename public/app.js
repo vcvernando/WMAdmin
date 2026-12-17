@@ -132,7 +132,9 @@
       return;
     }
     me = prof;
+    VA.real = null;
     renderWho();
+    vaRender();
     showScreen("app");
     document.dispatchEvent(new CustomEvent("wm:login", { detail: me }));
     if (aksesOf("selling")) await load();
@@ -253,6 +255,7 @@
     });
 
     $$("[data-logout]").forEach((b) => b.addEventListener("click", async () => {
+      if (VA.real) { me = VA.real; VA.real = null; vaRender(); }
       await sb.rpc("gp_kunci_hpp"); // kunci HPP GP Calculation sebelum keluar (abaikan bila gagal)
       await sb.auth.signOut();
       state.rows = [];
@@ -1283,19 +1286,111 @@
     $("#vpReset").addEventListener("click", () => { view = { cols: {}, secs: {} }; saveView(); applyView(); });
   }
 
+  // ---------- Lihat sebagai akun lain (khusus admin) ----------
+  // Tampilan meniru profil & izin akun lain. Data tetap dibaca dengan sesi admin,
+  // semua penyimpanan diblokir selama mode ini aktif.
+  const VA = { real: null };
+  const VA_RPC_BACA = ["gp_hpp_status", "gp_daftar_kode", "gp_nomor_berikut", "gp_tg_status", "gp_buka_hpp", "gp_kunci_hpp"];
+  const VA_ERR = { message: "Mode Lihat sebagai: hanya lihat, perubahan tidak disimpan.", code: "view_as" };
+  // objek berantai: .eq().select()... apa pun, akhirnya { data: null, error }
+  const vaBlocked = () => {
+    const res = Promise.resolve({ data: null, error: VA_ERR, count: null });
+    const px = new Proxy(function () {}, {
+      get: (_, k) => (k === "then" ? res.then.bind(res) : k === "catch" ? res.catch.bind(res) : k === "finally" ? res.finally.bind(res) : px),
+      apply: () => px,
+    });
+    return px;
+  };
+  const sbFrom = sb.from.bind(sb), sbRpc = sb.rpc.bind(sb);
+  sb.from = (t) => {
+    const q = sbFrom(t);
+    if (!VA.real) return q;
+    for (const m of ["insert", "update", "upsert", "delete"]) q[m] = () => { toast(`👁 ${VA_ERR.message}`, "err"); return vaBlocked(); };
+    return q;
+  };
+  sb.rpc = (fn, args, opt) => {
+    if (VA.real && !VA_RPC_BACA.includes(fn)) { toast(`👁 ${VA_ERR.message}`, "err"); return vaBlocked(); }
+    return sbRpc(fn, args, opt);
+  };
+  function vaSwitch(next) {
+    document.dispatchEvent(new CustomEvent("wm:logout"));
+    state.rows = [];
+    me = next;
+    renderWho();
+    vaRender();
+    document.dispatchEvent(new CustomEvent("wm:login", { detail: me }));
+    if (aksesOf("selling")) load();
+  }
+  function viewAs(p) {
+    const real = VA.real || me;
+    if (!real || real.role !== "admin" || !p || p.id === real.id) return;
+    VA.real = real;
+    vaSwitch({ ...p });
+    toast(`👁 Melihat sebagai ${p.nama}. Hanya lihat, perubahan tidak disimpan.`);
+  }
+  function viewAsEnd() {
+    if (!VA.real) return;
+    const real = VA.real;
+    VA.real = null;
+    vaSwitch(real);
+  }
+  function vaRender() {
+    const bar = $("#vaBar");
+    document.body.classList.toggle("va-on", !!VA.real);
+    bar.hidden = !VA.real;
+    if (VA.real) {
+      const gp = gpKategori(me);
+      $("#vaWho").innerHTML = `👁 Melihat sebagai <b>${esc(me.nama)}</b> <span class="va-role">${esc([me.role === "admin" ? "Admin" : "User", gp ? `GP ${GP_KATEGORI[gp]}` : ""].filter(Boolean).join(" · "))}</span> <span class="va-ro">hanya lihat</span>`;
+    }
+    $("#btnViewAs").hidden = (VA.real || me)?.role !== "admin";
+  }
+  async function openViewAs() {
+    const m = $("#vaModal");
+    m.hidden = false;
+    const list = $("#vaList");
+    list.innerHTML = `<li class="muted">Memuat akun…</li>`;
+    const real = VA.real || me;
+    const { data, error } = await sbFrom("profiles").select("*").eq("status", "approved").order("nama");
+    if (error) { list.innerHTML = `<li class="error">${esc(authError(error))}</li>`; return; }
+    const rows = data.filter((p) => p.id !== real.id);
+    m._rows = rows;
+    list.innerHTML = rows.length ? rows.map((p) => {
+      const gp = gpKategori(p);
+      const mods = p.role === "admin" ? "Semua modul" : AKSES_MODUL.map((k) => [k, aksesOf(k, p)]).filter(([, v]) => v)
+        .map(([k, v]) => `${{ selling: "Selling", pay: "PO Bayar", retur: "Retur", budget: "Budget" }[k]}${v === "lihat" ? " (lihat)" : ""}`).join(", ");
+      return `<li><button type="button" class="va-pick${VA.real && p.id === me.id ? " on" : ""}" data-va="${p.id}">
+        <span class="avatar">${esc((p.nama || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join(""))}</span>
+        <span class="va-pick-t"><strong>${esc(p.nama)}</strong><span class="sub2">${esc([p.role === "admin" ? "Admin" : "User", gp ? `GP ${GP_KATEGORI[gp]}${p.gp_kode ? ` (${p.gp_kode})` : ""}` : "", mods || "tanpa akses modul"].filter(Boolean).join(" · "))}</span></span></button></li>`;
+    }).join("") : `<li class="muted">Belum ada akun lain yang aktif.</li>`;
+  }
+  function bindViewAs() {
+    $("#btnViewAs").addEventListener("click", openViewAs);
+    $("#vaExit").addEventListener("click", viewAsEnd);
+    $("#vaGanti").addEventListener("click", openViewAs);
+    $("#vaModal").addEventListener("click", (e) => {
+      if (e.target.closest("[data-close]") || e.target.id === "vaModal") { $("#vaModal").hidden = true; return; }
+      const b = e.target.closest("[data-va]"); if (!b) return;
+      const p = $("#vaModal")._rows?.find((x) => x.id === b.dataset.va);
+      $("#vaModal").hidden = true;
+      if (p) viewAs(p);
+    });
+  }
+
   // Dipakai modul lain (purchase.js, tracker.js)
   window.WM = {
     sb, me: () => me, toast, toastHide, alertToast, esc, msg, authError, isoToday, fmtDate, fmtDateShort, fmtDateTime, ICON, exportXlsx,
     aksesOf, gpKategori, GP_KATEGORI, AKSES_MODUL, refreshPendingCount, renderWho,
     loadSelling: () => load(),
+    viewAs, viewAsEnd, viewAsReal: () => VA.real,
     // dipanggil admin.js setelah profil sendiri berubah
-    setMe: (p) => { if (me && p && p.id === me.id) { Object.assign(me, p); renderWho(); document.dispatchEvent(new CustomEvent("wm:profile", { detail: me })); } },
+    setMe: (p) => { if (VA.real && p && p.id === VA.real.id) { Object.assign(VA.real, p); return; } if (me && p && p.id === me.id) { Object.assign(me, p); renderWho(); document.dispatchEvent(new CustomEvent("wm:profile", { detail: me })); } },
   };
 
   // ---------- Start ----------
   restoreState();
   loadView();
   bindAuth();
+  bindViewAs();
   bind();
   bindView();
   applyView();

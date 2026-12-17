@@ -118,6 +118,7 @@
       <button type="button" class="sb-item" data-module="reval" title="Reval HPP (perubahan HPP antar data stok)"><span class="sb-ico">🔁</span><span class="sb-lbl">Reval HPP</span><span class="sb-tag" hidden>lihat</span></button>
       <div class="sb-group" data-grp="adm">Admin</div>
       <button type="button" class="sb-item" data-module="admin" title="Kelola Akun &amp; Hak Akses"><span class="sb-ico">👥</span><span class="sb-lbl">Kelola Akun &amp; Akses</span><span class="pill" id="pendingCount" hidden></span></button>
+      <button type="button" class="sb-item" id="btnViewAs" hidden title="Lihat tampilan aplikasi seperti akun lain (hanya lihat)"><span class="sb-ico">👁</span><span class="sb-lbl">Lihat sebagai akun lain</span></button>
     </div>
     <div class="sb-foot">
       <div class="sb-user" title="Akun yang sedang login">
@@ -131,6 +132,10 @@
   <div class="sb-backdrop no-print" id="sbBackdrop" hidden></div>
 
   <div class="app" id="app">
+    <div class="va-bar no-print" id="vaBar" hidden>
+      <span id="vaWho"></span>
+      <span class="va-acts"><button type="button" class="btn light sm" id="vaGanti">Ganti akun</button><button type="button" class="btn primary sm" id="vaExit">↩ Kembali ke akun saya</button></span>
+    </div>
     <header class="topbar">
       <div class="brand">
         <button type="button" class="sb-burger no-print" id="sbBurger" aria-label="Buka menu">☰</button>
@@ -640,6 +645,13 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
+  <div class="modal" id="vaModal" hidden>
+    <div class="modal-panel va-panel" role="dialog" aria-modal="true" aria-labelledby="vaTitle">
+      <header class="modal-head"><h2 id="vaTitle">👁 Lihat sebagai akun lain</h2><button type="button" class="close" data-close aria-label="Tutup">✕</button></header>
+      <p class="hint">Aplikasi ditampilkan seperti yang dilihat akun tersebut: menu, tombol, izin GP &amp; HPP. <b>Hanya lihat</b>, semua perubahan diblokir. Klik <b>Kembali ke akun saya</b> untuk selesai.</p>
+      <ul class="va-list" id="vaList"></ul>
+    </div>
+  </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>
