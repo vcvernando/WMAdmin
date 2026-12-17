@@ -1871,7 +1871,7 @@
     if (!NT.list.length || !(NT.izin?.notif || NT.pic || NT.fin)) { box.hidden = true; return; }
     const un = new Set(notifUnseen().map((g) => g.id));
     box.hidden = false;
-    const open = NT.open ?? un.size > 0;
+    const open = NT.open ?? false; // default dilipat: cukup 1 baris ringkasan, buka bila perlu
     const judul = NT.fin ? "sudah dicetak, menunggu diterima Finance" : NT.pic ? "dibuatkan Tim Admin, menunggu persetujuan &amp; TTD Anda" : "menunggu Tim Admin";
     const sekilas = NT.list.slice(0, 3).map((g) => esc(g.revisi ? `${g.no_gp}-R${g.revisi}` : g.no_gp)).join(", ") + (NT.list.length > 3 ? ` +${NT.list.length - 3}` : "");
     box.innerHTML = `<details class="gp-notif-d" ${open ? "open" : ""}><summary class="gp-notif-h"><strong>🔔 ${NT.list.length} GP ${judul}</strong>${un.size ? ` <span class="badge b-red">${un.size} baru</span>` : ""}
