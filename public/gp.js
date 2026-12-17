@@ -95,6 +95,7 @@
     <button class="btn ghost" data-gact="ongkir" title="Kalkulator ongkir ke semua tujuan">🚚 Ongkir</button>
     <button class="btn ghost" data-gact="unggah" data-tim title="Unggah item list / item ledger (Excel)">⬆ Unggah data</button>
     <button class="btn ghost" data-gact="set" data-tim title="Batas laba bersih, asuransi, packing, tarif ongkir, approver">⚙</button>
+    <button class="btn ghost" data-gact="tg" data-admin title="Notifikasi Telegram ke grup Tim Admin">🔔 Telegram</button>
     <button class="btn ghost" data-gact="pass" data-admin title="Buat / ganti password HPP">🔒 Password HPP</button>
     <button class="btn ghost" data-gact="refresh" title="Muat ulang data">⟳</button>
     <button class="btn ghost" data-gact="xlsx" title="Unduh daftar GP (.xlsx) sesuai filter">⬇ Excel</button>`;
@@ -157,6 +158,7 @@
   const mOngkir = modal("gpOngkirModal", "wide", `${head("🚚 Kalkulator ongkir")}<div id="gpOngkirBody" class="gp-ongkir"></div>`);
   const mUnggah = modal("gpUnggahModal", "wide", `${head("⬆ Unggah item list / item ledger")}<div id="gpUnggahBody" class="gp-unggah"></div>`);
   const mSet = modal("gpSetModal", "wide", `${head("⚙ Pengaturan GP")}<form id="gpSetForm" novalidate class="gp-set"></form>`);
+  const mTg = modal("gpTgModal", "narrow", `${head("🔔 Notifikasi Telegram")}<div class="form-grid one gp-tg" id="gpTgBody"></div>`);
   const mPrev = modal("gpPrevModal", "gp-prev-panel", `${head("👁 Preview cetak", "gpPrevTitle")}
     <p class="hint" id="gpPrevNote"></p>
     <div class="gp-prev-wrap"><div class="gp-prev-page" id="gpPrevPage"></div></div>
@@ -1328,6 +1330,75 @@
     if (TT.after) { const cb = TT.after; TT.after = null; if (img) cb(); }
   });
 
+
+  // =====================================================================
+  // NOTIFIKASI TELEGRAM (admin): token bot di Vault, grup tujuan, tes
+  // =====================================================================
+  const TG = { st: null, grup: null };
+  async function openTg() {
+    mTg.hidden = false;
+    $("#gpTgBody").innerHTML = `<p class="hint">Memuat…</p>`;
+    const { data, error } = await sb.rpc("gp_tg_status");
+    if (error) { $("#gpTgBody").innerHTML = `<p class="auth-msg err">${esc(authError(error))}</p>`; return; }
+    TG.st = data; TG.grup = null; renderTg();
+  }
+  function renderTg(msg = "", err = false) {
+    const s = TG.st;
+    $("#gpTgBody").innerHTML = `
+      <p class="hint">Notifikasi ke satu grup Telegram hanya untuk: GP <b>diajukan</b>, <b>dicetak</b>, <b>diterima Finance</b>, <b>revisi</b>, diterima Finance (revisi), dan <b>pengingat</b> bila GP belum diproses (jam kerja Sen–Jum 08.00–17.00). <b>HPP &amp; laba tidak pernah dikirim.</b></p>
+      <h3 class="sec-title">1. Token bot ${s.token_ada ? `<span class="badge b-green">tersimpan</span>` : `<span class="badge b-orange">belum</span>`}</h3>
+      <p class="hint">Buat bot lewat <b>@BotFather</b> → /newbot → salin token. Token disimpan terenkripsi di server &amp; tidak bisa dilihat lagi dari aplikasi.</p>
+      <div class="gp-tg-row"><input type="password" id="gpTgTok" autocomplete="off" placeholder="${s.token_ada ? "isi untuk mengganti token" : "123456789:AA..."}" /><button type="button" class="btn light" data-tg="tok">Simpan token</button></div>
+      <h3 class="sec-title">2. Grup tujuan ${s.chat_id ? `<span class="badge b-green">${esc(s.chat_nama || s.chat_id)}</span>` : `<span class="badge b-orange">belum</span>`}</h3>
+      <p class="hint">Tambahkan bot ke grup Tim Admin, kirim satu pesan apa saja di grup, lalu klik <b>Cari grup</b>.</p>
+      <div class="gp-tg-row"><button type="button" class="btn light" data-tg="cari" ${s.token_ada ? "" : "disabled"}>🔎 Cari grup</button></div>
+      ${TG.grup ? (TG.grup.length ? `<ul class="gp-tg-list">${TG.grup.map((g) => `<li><label><input type="radio" name="gpTgGrup" value="${esc(g.id)}" data-nama="${esc(g.nama || "")}" ${g.id === s.chat_id ? "checked" : ""} /> ${esc(g.nama || g.id)}</label></li>`).join("")}</ul>`
+        : `<p class="hint">Belum ada grup terdeteksi. Pastikan bot sudah masuk grup &amp; ada pesan baru di grup, lalu cari lagi.</p>`) : ""}
+      <h3 class="sec-title">3. Pengaturan</h3>
+      <label class="check"><input type="checkbox" id="gpTgAktif" ${s.aktif ? "checked" : ""} /> Notifikasi aktif</label>
+      <label>Pengingat bila GP belum diproses setelah (jam kerja)<input type="number" id="gpTgJam" min="1" max="48" value="${+s.ingat_jam || 3}" /></label>
+      ${s.terakhir?.length ? `<details><summary class="hint">Pesan terakhir</summary><ul class="gp-tg-log">${s.terakhir.map((l) => `<li><span class="sub2">${fmtDateTime(l.dibuat_at)} · ${esc(l.jenis)}</span> ${esc((l.pesan || "").replace(/<[^>]+>/g, ""))}</li>`).join("")}</ul></details>` : ""}
+      <p class="auth-msg ${err ? "err" : ""}" role="alert">${esc(msg)}</p>
+      <footer class="modal-foot"><button type="button" class="btn light" data-tg="tes" ${s.token_ada && s.chat_id ? "" : "disabled"}>Kirim pesan tes</button><span style="flex:1"></span><button type="button" class="btn light" data-gclose>Tutup</button><button type="button" class="btn primary" data-tg="simpan">Simpan</button></footer>`;
+  }
+  mTg.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-tg]"); if (!b) return;
+    const a = b.dataset.tg; b.disabled = true;
+    try {
+      if (a === "tok") {
+        const t = $("#gpTgTok").value.trim(); if (!t) { b.disabled = false; return renderTg("Tempel token bot dulu.", true); }
+        const { error } = await sb.rpc("gp_tg_set_token", { p_token: t });
+        if (error) return renderTg(authError(error), true);
+        TG.st.token_ada = true; return renderTg("Token tersimpan. Lanjut cari grup.");
+      }
+      if (a === "cari") {
+        const { data: req, error } = await sb.rpc("gp_tg_cari_grup");
+        if (error) return renderTg(authError(error), true);
+        for (let i = 0; i < 10; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          const { data: h, error: e2 } = await sb.rpc("gp_tg_hasil", { p_req: req });
+          if (e2) return renderTg(authError(e2), true);
+          if (h?.siap) { if (h.error) return renderTg(h.error, true); TG.grup = h.grup || []; return renderTg(TG.grup.length ? "Pilih grup, lalu Simpan." : ""); }
+        }
+        return renderTg("Telegram belum menjawab, coba lagi.", true);
+      }
+      if (a === "simpan") {
+        const r = $('input[name="gpTgGrup"]:checked', mTg);
+        const chat = r ? r.value : TG.st.chat_id, nama = r ? r.dataset.nama : TG.st.chat_nama;
+        const aktif = $("#gpTgAktif").checked, jam = +$("#gpTgJam").value || 3;
+        const { error } = await sb.rpc("gp_tg_set_grup", { p_chat: chat || "", p_nama: nama || "", p_aktif: aktif, p_ingat_jam: jam });
+        if (error) return renderTg(authError(error), true);
+        Object.assign(TG.st, { chat_id: chat, chat_nama: nama, aktif, ingat_jam: jam });
+        return renderTg(chat ? "Tersimpan. Klik Kirim pesan tes untuk mencoba." : "Tersimpan (grup belum dipilih).");
+      }
+      if (a === "tes") {
+        const { error } = await sb.rpc("gp_tg_tes");
+        if (error) return renderTg(authError(error), true);
+        return renderTg("Pesan tes dikirim. Cek grup Telegram.");
+      }
+    } finally { b.disabled = false; }
+  });
+
   // =====================================================================
   // PASSWORD HPP
   // =====================================================================
@@ -1657,6 +1728,7 @@
     if (a === "unggah") return openUnggah();
     if (a === "set") return openSet();
     if (a === "pass") return openPass();
+    if (a === "tg") return openTg();
     if (a === "refresh") return load();
     if (a === "xlsx") return exportList();
     if (a === "buka") return openBuka();
@@ -1689,7 +1761,7 @@
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    for (const m of [mKeluar, mPrev, mBuka, mPass, mOngkir, mUnggah, mSet]) if (!m.hidden) { m.hidden = true; return; }
+    for (const m of [mKeluar, mPrev, mBuka, mPass, mOngkir, mUnggah, mSet, mTg]) if (!m.hidden) { m.hidden = true; return; }
     if (!mForm.hidden) { e.preventDefault(); tutupForm(); }
   });
   // Tab GP hanya tampil untuk admin dan akun yang diberi peran GP
