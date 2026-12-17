@@ -326,6 +326,25 @@
   // =====================================================================
   // DASHBOARD
   // =====================================================================
+  // ---------- Deteksi GP kembar ----------
+  const nrm = (v) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+  const itemKey = (lines) => [...new Set(lines.map((l) => nrm(l.item_no || l.search_desc)).filter(Boolean))].sort().join("|");
+  // cand: {id?, customer, project_code, no_po, lines}; hasil: [{g, alasan}]
+  function cariKembar(cand) {
+    const po = nrm(cand.no_po), cu = nrm(cand.customer), pc = nrm(cand.project_code), ik = itemKey(cand.lines || []);
+    if (!po && !cu) return [];
+    const out = [];
+    for (const h of st.headers) {
+      if (h.id === cand.id || h.status === "Batal") continue;
+      const why = [];
+      if (po && nrm(h.no_po) === po) why.push("No PO sama");
+      else if (po && nrm(h.no_po)) continue; // No PO berbeda = order berbeda
+      if (cu && pc && nrm(h.customer) === cu && nrm(h.project_code) === pc) why.push("customer & project sama");
+      if (cu && ik && nrm(h.customer) === cu && itemKey(st.lines.filter((l) => l.gp_id === h.id)) === ik) why.push("customer & barang sama");
+      if (why.length) out.push({ g: h, alasan: why.join(", ") });
+    }
+    return out;
+  }
   const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / DAY) : 0);
   function enrich(h) {
     const lines = st.lines.filter((l) => l.gp_id === h.id).map((l) => ({ ...l, hpp: st.lineHpp.get(l.id)?.hpp ?? null }));
@@ -334,7 +353,8 @@
     const late = LATE[h.status] != null && umur >= LATE[h.status];
     const hay = [h.no_gp, h.customer, h.project_code, h.deskripsi, h.no_po, h.sales, h.dibuat_nama, h.kode, h.status,
       ...lines.flatMap((l) => [l.search_desc, l.deskripsi, l.item_no])].filter(Boolean).join(" ").toLowerCase();
-    return { ...h, lines, r, umur, late, hay };
+    const kembar = h.status === "Batal" || h.status === "Diserahkan Finance" ? [] : cariKembar({ ...h, lines });
+    return { ...h, lines, r, umur, late, hay, kembar };
   }
 
   const KPI = [
@@ -345,7 +365,7 @@
     { k: "signed", label: "Signed, belum ke Finance", accent: "#1e8e4f", f: (g) => g.status === "Signed" },
     { k: "fin", label: "Diserahkan ke Finance", accent: "#1e8e4f", f: (g) => g.status === "Diserahkan Finance" },
     { k: "ceo", label: "Laba bersih < 10% · ajukan CEO", accent: "#c62828", hpp: true, f: (g) => g.r.ceo && g.status !== "Batal" && g.status !== "Diserahkan Finance" },
-    { k: "late", label: "Perlu perhatian", accent: "#d9730d", f: (g) => g.late },
+    { k: "late", label: "Perlu perhatian", accent: "#d9730d", f: (g) => g.late || g.kembar.length },
   ];
 
   function filtered(all) {
@@ -449,7 +469,7 @@
       <td>${ttdChips(g)}</td>
       <td>${g.tgl_serah_finance ? `<span class="gp-done">✔ ${short(g.tgl_serah_finance)}</span><span class="ell sub2">${esc(g.penerima_finance || "")}</span>`
         : can("serah") && ["Dicetak", "Proses TTD", "Signed"].includes(g.status) ? `<label class="gp-serah" title="Centang bila dokumen fisik sudah diserahkan ke Finance"><input type="checkbox" data-serah="${g.id}" /> Diserahkan</label>` : dash}</td>
-      <td>${g.late ? `<span class="gp-late">⚠ ${g.umur} hari ${LATE_TXT[g.status]}</span>` : ""}</td>
+      <td>${g.late ? `<span class="gp-late">⚠ ${g.umur} hari ${LATE_TXT[g.status]}</span>` : ""}${g.kembar.length ? `<span class="gp-late gp-kembar" title="${esc(g.kembar.map((k) => `${noGp(k.g)}: ${k.alasan}`).join("\n"))}">⚠ Potensi kembar: ${esc(g.kembar.map((k) => noGp(k.g)).join(", "))}</span>` : ""}</td>
     </tr>`;
   }
   // ---------- Summary ----------
@@ -620,14 +640,14 @@
     if (F.id && h.status === "Draft" && h.dibuat_admin) banner += me()?.gp_peran === "pembuat"
       ? `<div class="gp-fbanner warn">✍ GP ini dibuatkan ${esc(h.dibuat_admin)} (Tim Admin) atas nama Anda. Periksa isinya, lalu klik <b>Setujui &amp; ajukan</b> untuk menandatangani secara digital.</div>`
       : `<div class="gp-fbanner">⏳ Menunggu persetujuan &amp; tanda tangan digital ${esc(h.dibuat_nama || h.kode)}.</div>`;
-    if (F.id && h.ttd_iam_manual && h.status !== "Draft") banner += `<div class="gp-fbanner">Diajukan tanpa TTD digital (override superadmin): kotak IAM ditandatangani manual.</div>`;
+    if (F.id && h.ttd_iam_manual && h.status !== "Draft") banner += `<div class="gp-fbanner">Diproses tanpa TTD digital: kotak IAM ditandatangani fisik di dokumen cetak.</div>`;
     if (F.id && isTim() && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) banner += `<div class="gp-fbanner warn">GP ini sudah dicetak. Menyimpan perubahan membuat revisi R${(h.revisi || 0) + 1}: versi lama disimpan, GP perlu dicetak &amp; ditandatangani ulang, lalu diserahkan lagi ke Finance.</div>`;
 
     $("#gpForm").innerHTML = `
       <header class="modal-head gp-fhead"><h2>${title}</h2>${F.id ? statusBadge : ""}
         <span class="hint">${F.id ? `Dibuat ${esc(h.dibuat_nama || h.kode)} · ${fmtDateTime(h.created_at)}${h.diproses_nama ? ` · diproses ${esc(h.diproses_nama)}` : ""}` : (isTim() ? `Diisi oleh ${esc(me()?.nama || "")}` : `Pembuat: ${esc(me()?.nama || "")}`)}</span>
         <button type="button" class="close" data-gclose aria-label="Tutup">✕</button></header>
-      ${banner}
+      ${banner}<div id="gpfDup"></div>
       <div class="form-grid gp-hgrid">
         ${!F.id && isTim() ? `<label class="span2">Dibuat untuk (PIC) <span class="hint">nomor GP mengikuti kode PIC</span><select name="kode">${
           [...new Map([...(me()?.gp_kode ? [{ kode: me().gp_kode, nama: `${me().nama} (saya)` }] : []), ...st.kodes].map((k) => [k.kode, k])).values()]
@@ -711,7 +731,22 @@
       <tbody>${rows || `<tr><td colspan="13" class="muted">Belum ada barang.${canEdit() ? " Cari dari Search Desc di atas." : ""}</td></tr>`}
       <tr class="gp-tot"><td colspan="5">Total Packages (DPP)</td><td class="num">${rp(r.dpp)}</td>${see ? `<td></td><td class="num">${rp(r.hppT)}</td><td></td><td class="num">${rp(r.gp)}</td><td class="num">${pct(r.gpPct)}</td>` : `<td colspan="5"></td>`}<td colspan="2"></td></tr></tbody>`;
     renderPanels();
+    renderDup();
     renderFoot();
+  }
+
+  // Peringatan potensi GP kembar (GP baru / Draft): dorong revisi GP lama
+  function dupForm() {
+    if (!F || (F.id && F.h.status !== "Draft") || !canEdit()) return [];
+    return cariKembar({ id: F.id, customer: F.h.customer, project_code: F.h.project_code, no_po: F.h.no_po, lines: F.lines });
+  }
+  function renderDup() {
+    const box = $("#gpfDup"); if (!box) return;
+    const d = dupForm();
+    const html = d.length ? `<div class="gp-fbanner warn gp-dup"><div>⚠ <b>Potensi GP kembar.</b> Sudah ada GP yang mirip. Kalau ini perubahan dari GP lama (harga, qty, barang), <b>revisi GP lama</b> saja supaya nomor GP tidak dobel.</div>
+      <ul>${d.map(({ g, alasan }) => `<li><b>${esc(noGp(g))}</b> · ${esc(g.customer || "–")}${g.project_code ? ` · ${esc(g.project_code)}` : ""}${g.no_po ? ` · PO ${esc(g.no_po)}` : ""} · <span class="badge ${STATUS[g.status] || "b-gray"}">${esc(g.status)}</span> <span class="sub2">(${esc(alasan)})</span>
+        <button type="button" class="btn light sm" data-fact="dupopen" data-dupid="${g.id}">Buka &amp; revisi ${esc(noGp(g))}</button></li>`).join("")}</ul></div>` : "";
+    if (box.innerHTML !== html) box.innerHTML = html; // jangan gambar ulang bila sama (tombol tetap bisa diklik)
   }
 
   function renderPanels() {
@@ -810,8 +845,8 @@
       if (!F.id || h.status === "Draft") {
         btn.push(`<button type="button" class="btn light" data-fact="simpan">Simpan draft</button>`);
         if (atasNama()) {
-          if (st.super) btn.push(`<button type="button" class="btn light" data-fact="ajukanmanual" title="Override superadmin: kotak IAM ditandatangani manual">Ajukan tanpa TTD digital</button>`);
-          btn.push(`<button type="button" class="btn primary" data-fact="simpan" title="PIC mendapat notifikasi untuk memeriksa, menyetujui &amp; menandatangani">Simpan &amp; minta persetujuan PIC</button>`);
+          btn.push(`<button type="button" class="btn light" data-fact="simpan" title="PIC mendapat notifikasi untuk memeriksa, menyetujui &amp; menandatangani digital">Simpan &amp; minta TTD digital PIC</button>`);
+          if (can("cetak")) btn.push(`<button type="button" class="btn primary" data-fact="ajukanmanual" title="Tanpa TTD digital: kotak IAM ditandatangani fisik oleh PIC di dokumen cetak">🖨 Simpan &amp; cetak (TTD fisik)</button>`);
         } else btn.push(`<button type="button" class="btn primary" data-fact="ajukan">${F.id && h.dibuat_admin && me()?.gp_peran === "pembuat" ? "✍ Setujui &amp; ajukan (TTD digital)" : "Simpan &amp; ajukan ke Tim Admin"}</button>`);
       } else {
         const rev = ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status);
@@ -842,6 +877,7 @@
   });
   $("#gpForm").addEventListener("change", (e) => {
     const t = e.target;
+    if (["customer", "project_code", "no_po"].includes(t.name)) { readHeaderFields(); renderDup(); }
     if ((t.name === "kode" || t.name === "pic_kode") && !F.id) {
       readHeaderFields();
       $$(".gp-picbaru").forEach((el) => (el.hidden = F.h.kode !== "__baru"));
@@ -893,10 +929,15 @@
     readHeaderFields();
     if (a === "buka") return openBuka(() => { if (!F) return; if (F.id) openForm(F.id); else { prefillHpp(); renderForm(); } });
     if (a === "simpan") return simpan({});
+    if (a === "dupopen") {
+      const id = +e.target.closest("[data-dupid]").dataset.dupid;
+      if (!F.id && !confirm("Data GP baru yang belum disimpan akan ditutup (tidak disimpan). Buka GP lama untuk direvisi?")) return;
+      return openForm(id);
+    }
     if (a === "ajukan") return simpan({ ajukan: true });
     if (a === "ajukanmanual") {
-      if (!confirm("Ajukan tanpa tanda tangan digital PIC? Kotak IAM di cetakan harus ditandatangani manual. Tercatat di riwayat sebagai override superadmin.")) return;
-      return simpan({ ajukan: true, tanpaTtd: true });
+      if (!confirm("Proses & cetak tanpa tanda tangan digital PIC? Kotak IAM ditandatangani fisik di dokumen cetak. Tercatat di riwayat GP.")) return;
+      return simpan({ ajukan: true, tanpaTtd: true, cetak: true });
     }
     if (a === "bukakunci") return aksiStatus("buka_kunci");
     if (a === "cetak") return simpan({ cetak: true });
@@ -985,6 +1026,10 @@
       return openTtd();
     }
     if (andCetak && F.lines.some((l) => l.hpp == null)) return fmsg("Lengkapi HPP semua barang sebelum mencetak.");
+    if (!F.id || (ajukan && F.h.status === "Draft")) {
+      const d = dupForm();
+      if (d.length && !confirm(`⚠ Potensi GP kembar dengan ${d.map(({ g, alasan }) => `${noGp(g)} (${alasan})`).join(", ")}.\n\nKalau ini perubahan dari GP lama, sebaiknya Batal lalu klik "Buka & revisi" supaya nomor GP tidak dobel.\n\nOK = tetap ${F.id ? "ajukan" : "buat GP baru"}.`)) { renderDup(); return; }
+    }
     const rev = F.id && isTim() && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(F.h.status);
     if (rev && !confirm(`Simpan sebagai revisi R${(F.h.revisi || 0) + 1}? Versi lama disimpan, GP perlu dicetak & ditandatangani ulang, lalu diserahkan lagi ke Finance.`)) return;
     const b = hitungBiaya();
@@ -1190,7 +1235,7 @@
         </div>
       </div>
       <div class="gpx-sign"><div>Approved By,</div>
-        <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(([, , img, at], i) => `<td>${img ? `<img src="${img}" alt="" /><i>Signed digitally ${esc(fmtDateTime(at))}</i>` : i === 0 && g.ttd_iam_manual ? `<i>TTD manual</i>` : ""}</td>`).join("")}</tr>
+        <table><tr>${sign.map(([k]) => `<th>${k}</th>`).join("")}</tr><tr class="s">${sign.map(([, , img, at]) => `<td>${img ? `<img src="${img}" alt="" /><i>Signed digitally ${esc(fmtDateTime(at))}</i>` : ""}</td>`).join("")}</tr>
         <tr>${sign.map(([, v]) => `<td>${esc(v || "")}</td>`).join("")}</tr></table></div>
       <div class="gpp-foot"><span>Dicetak dari WM Admin · ${fmtDateTime(new Date().toISOString())} · ${esc(me()?.nama || "")}${cfg.item_tanggal ? ` · HPP per ${fmtDate(cfg.item_tanggal)}` : ""}</span><span>Diterima Finance: nama ____________ tgl ________ paraf ______</span></div>
     </div>`;

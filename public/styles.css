@@ -1028,3 +1028,9 @@ table.gpx-f th { overflow: visible; text-overflow: clip; }
 .gp-ttdm-prev { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .gp-ttdm-prev img { max-height: 56px; max-width: 220px; background: #fff; border: 1px solid #eee; border-radius: 6px; padding: 2px 6px; }
 .gp-ttdm .modal-foot { display: flex; gap: 8px; align-items: center; }
+
+/* GP: potensi kembar */
+.gp-dup ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.gp-dup li { line-height: 1.6; }
+.gp-dup li .btn { margin-left: 6px; }
+.gp-kembar { display: block; margin-top: 2px; }
