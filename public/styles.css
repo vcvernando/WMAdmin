@@ -1211,3 +1211,32 @@ body.va-on .sb-user { outline: 2px dashed #e0a800; outline-offset: 2px; border-r
 @media (min-width: 1100px) and (max-width: 1439px) {
   #filtersCard .filter-row { grid-template-columns: minmax(220px, 2fr) repeat(4, minmax(0, 1fr)); }
 }
+
+/* ---------- Outstanding Unit ---------- */
+.ou-info { font-size: 12px; color: var(--muted); padding: 2px 4px; }
+.ou-info .mono-sm { font-size: 11px; }
+#ouLayout .ou-filter { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.ou-table tbody tr[data-ou] { cursor: pointer; }
+.ou-table tbody tr[data-ou]:hover, .ou-table tbody tr.on { background: #f5f8ff; }
+.ou-table .sm { font-size: 11px; }
+.ou-kurang { color: var(--red); }
+.ou-det > td { background: #fafbfd; padding: 8px 12px 12px; }
+.ou-sum { font-size: 12px; margin-bottom: 6px; }
+.ou-table th:first-child, .ou-table td:first-child { min-width: 240px; }
+.ou-table th.num, .ou-table td.num { width: 78px; white-space: nowrap; }
+.ou-table th:nth-child(2) { width: 110px; }
+.ou-table td:nth-child(8) { min-width: 160px; }
+.ou-table td:first-child .muted { max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ou-table th:nth-child(8) { min-width: 160px; }
+.ou-table .badge { white-space: nowrap; }
+.ou-gp { display: grid; gap: 4px; font-size: 12px; }
+.ou-gp-row { display: grid; grid-template-columns: 150px minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr) 70px; gap: 10px; align-items: baseline; padding: 5px 8px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.ou-gp-qty { text-align: right; }
+@media (max-width: 1099px) {
+  #ouLayout .ou-filter { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #ouLayout .ou-filter .search { grid-column: 1 / -1; }
+  .ou-table td:first-child .muted { max-width: none; white-space: normal; }
+  .ou-gp-row { grid-template-columns: 1fr auto; gap: 2px 8px; }
+  .ou-gp-row > span:not(.mono-sm):not(.ou-gp-qty) { grid-column: 1 / -1; }
+  .ou-gp-qty { grid-row: 1; grid-column: 2; }
+}

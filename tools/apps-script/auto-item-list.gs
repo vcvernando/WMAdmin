@@ -2,7 +2,8 @@
  * WM Admin — Update HPP estimate (Unit Cost) otomatis dari Google Drive.
  *
  * Setiap Senin ±11.00 & ±14.00 WIB script ini mencari file "Item List IVP ADMKT …xlsx" terbaru
- * di folder Drive, membaca kolom No. / Search Description / Description / Unit Cost, lalu
+ * di folder Drive, membaca kolom No. / Search Description / Description / Unit Cost, serta stok
+ * (Inventory, Qty. on Sales Order, Qty. on Purch. Order, Qty. On PO Indent) untuk menu Outstanding Unit, lalu
  * mengirimnya ke WM Admin (sama seperti upload manual di menu GP Calc).
  * File yang sudah pernah diproses dilewati, jadi aman dijalankan berkali-kali.
  *
@@ -84,6 +85,10 @@ function bacaItem(ss) {
     satuan: (c) => ['base unit of measure', 'satuan', 'uom'].includes(c),
     blocked: (c) => c === 'blocked',
     unit_cost: (c) => c === 'unit cost',
+    inventory: (c) => c === 'inventory',
+    qty_so: (c) => ['qty. on sales order', 'qty on sales order'].includes(c),
+    qty_po: (c) => ['qty. on purch. order', 'qty on purch. order', 'qty. on purchase order'].includes(c),
+    qty_indent: (c) => ['qty. on po indent', 'qty on po indent'].includes(c),
   };
   for (const sh of ss.getSheets()) {
     const data = sh.getDataRange().getValues();
@@ -98,7 +103,10 @@ function bacaItem(ss) {
         if (!no) continue;
         if (idx.blocked != null && (row[idx.blocked] === true || ['true', 'ya'].includes(norm(row[idx.blocked])))) continue;
         const g = (k) => (idx[k] != null ? String(row[idx[k]] || '').trim() : '');
-        out.push({ no, search_desc: g('search_desc'), deskripsi: g('deskripsi'), kategori: g('kategori'), merek: g('merek'), satuan: g('satuan'), unit_cost: num(row[idx.unit_cost]) });
+        const it = { no, search_desc: g('search_desc'), deskripsi: g('deskripsi'), kategori: g('kategori'), merek: g('merek'), satuan: g('satuan'), unit_cost: num(row[idx.unit_cost]) };
+        // stok & outstanding untuk menu Outstanding Unit
+        ['inventory', 'qty_so', 'qty_po', 'qty_indent'].forEach((k) => { if (idx[k] != null) it[k] = num(row[idx[k]]); });
+        out.push(it);
       }
       return out;
     }

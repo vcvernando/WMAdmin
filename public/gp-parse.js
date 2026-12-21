@@ -39,6 +39,10 @@
     satuan: (c) => c === "base unit of measure" || c === "satuan" || c === "uom",
     blocked: (c) => c === "blocked",
     unit_cost: (c) => c === "unit cost",
+    inventory: (c) => c === "inventory",
+    qty_so: (c) => c === "qty. on sales order" || c === "qty on sales order",
+    qty_po: (c) => c === "qty. on purch. order" || c === "qty on purch. order" || c === "qty. on purchase order",
+    qty_indent: (c) => c === "qty. on po indent" || c === "qty on po indent",
   };
   const LEDGER_COLS = {
     no: (c) => c === "row labels" || c === "item no." || c === "item no" || c === "no. item" || c === "no." || c === "no",
@@ -69,6 +73,8 @@
         satuan: opt.satuan != null ? String(row[opt.satuan] ?? "").trim() : "",
       };
       if (opt.unit_cost != null) it.unit_cost = num(row[opt.unit_cost]);
+      // stok & outstanding (menu Outstanding Unit)
+      for (const k of ["inventory", "qty_so", "qty_po", "qty_indent"]) if (opt[k] != null) it[k] = num(row[opt[k]]);
       it.kat_berat = guessKatBerat(it);
       out.push(it);
     }
