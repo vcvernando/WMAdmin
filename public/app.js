@@ -156,6 +156,7 @@
     if (mod === "admin") return null;
     if (mod === "gp") return p.gp_peran ? "edit" : null;
     if (mod === "reval") mod = "budget"; // menu Reval HPP ikut akses Budget Stok
+    if (mod === "outstanding") return p.gp_peran || aksesOf("selling", p) ? "lihat" : null; // hanya baca, ikut akses Selling PO / GP
     if (!AKSES_MODUL.includes(mod)) return null;
     if (!p.akses || typeof p.akses !== "object") return "edit";
     const v = p.akses[mod];
