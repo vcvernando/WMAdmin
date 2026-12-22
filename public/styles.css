@@ -1253,6 +1253,7 @@ body.va-on .sb-user { outline: 2px dashed #e0a800; outline-offset: 2px; border-r
 .adm-ttd { grid-column: 1 / -1; flex-basis: 100%; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; }
 .adm-ttd img { height: 28px; max-width: 110px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
 #gpActions .btn.warn-dot, .act-group .btn.warn-dot { border-color: var(--orange); color: var(--orange); }
+.gp-fhead .gp-nomor-btn { margin-left: 4px; }
 
 /* ---------- Item baru (belum di Navision) di GP ---------- */
 .gp-swapbar { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--orange-bg); border: 1px solid var(--orange); font-size: 12.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

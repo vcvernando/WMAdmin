@@ -695,7 +695,7 @@
     if (F.id && isTim() && ["Dicetak", "Proses TTD", "Signed", "Diserahkan Finance"].includes(h.status)) banner += `<div class="gp-fbanner warn">GP ini sudah dicetak. Menyimpan perubahan membuat revisi R${(h.revisi || 0) + 1}: versi lama disimpan, GP perlu dicetak &amp; ditandatangani ulang, lalu diserahkan lagi ke Finance.</div>`;
 
     $("#gpForm").innerHTML = `
-      <header class="modal-head gp-fhead"><h2>${title}</h2>${F.id ? statusBadge : ""}
+      <header class="modal-head gp-fhead"><h2>${title}</h2>${F.id && isAdmin() ? `<button type="button" class="btn light sm gp-nomor-btn" data-fact="nomor" title="Admin: ubah nomor GP (mis. salah ketik / dobel). Tercatat di riwayat, Selling PO ikut ter-update.">✏ Ubah nomor</button>` : ""}${F.id ? statusBadge : ""}
         <span class="hint">${F.id ? `Dibuat ${esc(h.dibuat_nama || h.kode)} · ${fmtDateTime(h.created_at)}${h.diproses_nama ? ` · diproses ${esc(h.diproses_nama)}` : ""}` : (isTim() ? `Diisi oleh ${esc(me()?.nama || "")}` : `Pembuat: ${esc(me()?.nama || "")}`)}</span>
         <button type="button" class="close" data-gclose aria-label="Tutup">✕</button></header>
       ${banner}<div id="gpfDup"></div>
@@ -1043,6 +1043,7 @@
     if (a === "ttd") return simpanTtd();
     if (a === "serah") return serah();
     if (a === "hapus") return hapus();
+    if (a === "nomor") return ubahNomor();
   });
   $("#gpForm").addEventListener("submit", (e) => e.preventDefault());
 
@@ -1243,6 +1244,25 @@
     toast("GP tercatat diterima Finance.");
     mForm.hidden = true;
     load();
+  }
+
+  // Admin: ubah nomor GP yang sudah terbit
+  async function ubahNomor() {
+    const lama = F.h.no_gp;
+    let baru = prompt(`Nomor GP baru untuk ${noGp(F.h)}:\n(tanpa akhiran revisi -R; revisi ditambahkan otomatis)`, lama);
+    if (baru == null) return;
+    baru = baru.trim().toUpperCase().replace(/\s+/g, "");
+    if (!baru || baru === lama) return;
+    if (/-R\d+$/.test(baru)) return fmsg("Jangan tulis akhiran revisi (-R1, -R2); revisi ditambahkan otomatis.");
+    const dobel = st.headers.find((h) => h.id !== F.id && (h.no_gp || "").toUpperCase() === baru);
+    if (dobel) return fmsg(`Nomor ${baru} sudah dipakai GP lain (${dobel.customer || "-"}). Pilih nomor lain.`);
+    const alasan = prompt(`Alasan ubah nomor ${lama} → ${baru}:\n(tercatat di riwayat GP)`, "");
+    if (alasan == null) return;
+    if (!alasan.trim()) return fmsg("Isi alasan perubahan nomor GP.");
+    const { error } = await sb.rpc("gp_ubah_nomor", { p_id: F.id, p_no: baru, p_alasan: alasan.trim() });
+    if (error) return fmsg(authError(error));
+    toast(`Nomor GP diubah: ${lama} → ${baru}. Selling PO ikut diperbarui.`);
+    const id = F.id; await load(); openForm(id);
   }
 
   async function hapus() {
