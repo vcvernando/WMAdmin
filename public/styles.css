@@ -1253,3 +1253,12 @@ body.va-on .sb-user { outline: 2px dashed #e0a800; outline-offset: 2px; border-r
 .adm-ttd { grid-column: 1 / -1; flex-basis: 100%; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; }
 .adm-ttd img { height: 28px; max-width: 110px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
 #gpActions .btn.warn-dot, .act-group .btn.warn-dot { border-color: var(--orange); color: var(--orange); }
+
+/* ---------- Item baru (belum di Navision) di GP ---------- */
+.gp-swapbar { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--orange-bg); border: 1px solid var(--orange); font-size: 12.5px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gp-item .gp-swapbtn { margin-top: 4px; }
+.gp-baru-cocok { margin-top: 4px; font-size: 11.5px; color: var(--green); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gp-sugg .gp-sugg-baru { border-top: 0; }
+.gp-sugg .gp-sugg-baru .sd { color: var(--orange); }
+.gp-baru-tag { display: block; font-size: 11.5px; color: var(--orange); font-weight: 600; }
+.gp-baru-siap { color: var(--green) !important; }
