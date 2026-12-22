@@ -153,7 +153,7 @@
       ].filter(Boolean).join(" ");
       const det = open ? `<tr class="ou-det"><td colspan="9">${detail(x)}</td></tr>` : "";
       return `<tr data-ou="${esc(x.no)}" class="${open ? "on" : ""}">
-        <td><strong>${esc(x.search_desc || x.no)}</strong><div class="muted sm">${esc(x.no)}${x.deskripsi ? ` · ${esc(x.deskripsi)}` : ""}</div></td>
+        <td><strong>${esc(x.search_desc || x.no)}</strong><div class="muted sm">${/^BARU:/.test(x.no) ? `<span class="badge b-orange">🆕 belum di Navision</span>` : esc(x.no)}${x.deskripsi ? ` · ${esc(x.deskripsi)}` : ""}</div></td>
         <td>${esc(x.merek || "-")}</td>
         <td class="num">${nf(x.inventory)}</td>
         <td class="num">${nf(x.qty_so)}</td>
