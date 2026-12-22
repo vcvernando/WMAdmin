@@ -135,6 +135,8 @@
       return;
     }
     st.rows = data || [];
+    const tt = await sb.rpc("gp_ttd_status");
+    st.ttd = new Map((tt.data || []).map((r) => [r.user_id, r]));
     st.hasAkses = !st.rows.length || "akses" in st.rows[0];
     st.draft.clear();
     st.loaded = true;
@@ -201,6 +203,16 @@
       <tbody>${list.map(rowHtml).join("")}</tbody>` : "";
   }
 
+  // tanda tangan digital kotak IAM (akun pembuat GP)
+  function ttdHtml(u) {
+    if (u.gp_peran !== "pembuat") return "";
+    const t = st.ttd?.get(u.id);
+    const info = t ? `<span class="badge b-green">✓ tersimpan</span> <span class="hint">${t.diset_oleh ? `oleh ${esc(t.diset_oleh)} · ` : ""}${esc(fmtDateTime(t.updated_at))}</span>`
+      : `<span class="badge b-red">belum ada</span> <span class="hint">belum bisa mengajukan GP dengan TTD digital</span>`;
+    return `<div class="adm-ttd"><span>✍ TTD IAM:</span> ${t ? `<img src="${t.img}" alt="TTD ${esc(u.nama)}" />` : ""}${info}
+      <button type="button" class="btn light sm" data-do="ttd" data-u="${u.id}" title="Simpankan / ganti tanda tangan digital akun ini (mis. dari foto)">${t ? "Ganti" : "Simpankan TTD"}</button></div>`;
+  }
+
   function rowHtml(u) {
     const self = u.id === W.me()?.id;
     const d = cur(u);
@@ -221,7 +233,7 @@
             <div class="adm-gp">
               <select data-gp="${u.id}" aria-label="Akses GP Calculation" title="Pembuat hanya melihat & membuat GP dengan kode sales-nya. Tim Admin melihat semua GP.">${GP_OPS.map(([v, l]) => `<option value="${v}" ${d.gp === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
               <input data-kode="${u.id}" value="${esc(d.kode)}" maxlength="5" placeholder="kode sales" aria-label="Kode sales GP" title="Kode sales GP, mis. HS. Pembuat hanya melihat GP dengan kode ini." class="${(d.gp === "hs" || d.gp === "mrp") && !d.kode ? "need" : ""}" />
-            </div>${gpInfo(d.gp, d.izin, u.id)}</div>
+            </div>${gpInfo(d.gp, d.izin, u.id)}${ttdHtml(u)}</div>
           <select class="adm-preset" data-preset="${u.id}" ${st.hasAkses ? "" : "disabled"} aria-label="Preset hak akses">
             <option value="">⚡ Terapkan preset…</option>
             ${Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("")}
@@ -296,6 +308,10 @@
     const id = b.dataset.u, act = b.dataset.do;
     const u = st.rows.find((x) => x.id === id); if (!u) return;
     if (act === "undo") { st.draft.delete(id); render(); return; }
+    if (act === "ttd") {
+      if (!W.gpOpenTtd) return toast("Modul GP belum dimuat.", "err");
+      W.gpOpenTtd({ id: u.id, nama: u.nama || u.email }, load); return;
+    }
     if (act === "viewas") {
       if (dirty(u) && !confirm("Ada perubahan akses yang belum disimpan. Lanjut tanpa menyimpan? (tampilan memakai akses yang sudah tersimpan)")) return;
       W.viewAs(u); return;
