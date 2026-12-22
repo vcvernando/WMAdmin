@@ -1240,3 +1240,12 @@ body.va-on .sb-user { outline: 2px dashed #e0a800; outline-offset: 2px; border-r
   .ou-gp-row > span:not(.mono-sm):not(.ou-gp-qty) { grid-column: 1 / -1; }
   .ou-gp-qty { grid-row: 1; grid-column: 2; }
 }
+
+/* ---------- Baris GL (jasa / non-item) di GP ---------- */
+.gp-glbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 8px; }
+.gp-item .gp-glbadge { margin-bottom: 3px; }
+.gp-item .gp-gldesc, .gp-item .gp-gldet { display: block; width: 100%; min-width: 200px; margin-top: 3px; }
+.gp-item .gp-gldesc { font-weight: 600; }
+.gp-sugg .gp-sugg-gl { border-top: 1px dashed var(--line); }
+.gp-sugg .gp-sugg-gl .sd { color: var(--purple); }
+.gp-txt.need { border-color: var(--orange); background: var(--orange-bg); }

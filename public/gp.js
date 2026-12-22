@@ -317,7 +317,10 @@
   }
   // Baris jasa / teskom / lisensi / langganan tidak ikut dasar asuransi
   const JASA_RE = /(jasa|servi[cs]e|teskom|tes\s*kom|testing|commissioning|licen[cs]|lisensi|subscription|langganan|instalasi|installation)/i;
-  const isJasa = (l) => JASA_RE.test([l.search_desc, l.deskripsi, st.itemMap.get(l.item_no)?.kategori].filter(Boolean).join(" "));
+  // Baris GL: jasa / non-item (konfigurasi, teskom, instalasi, dst.) tanpa No. Item; deskripsi, qty, harga & HPP diketik manual
+  const GL_NO = "GL";
+  const isGL = (l) => (l?.item_no || "").toUpperCase() === GL_NO;
+  const isJasa = (l) => isGL(l) || JASA_RE.test([l.search_desc, l.deskripsi, st.itemMap.get(l.item_no)?.kategori].filter(Boolean).join(" "));
   const dppBarang = (lines) => lines.reduce((a, l) => a + (isJasa(l) ? 0 : (+l.qty || 0) * (+l.harga_jual || 0)), 0);
   const asuransiOf = (dpp, on) => (on ? Math.max(dpp * (+st.cfg?.asuransi_persen || 0), +st.cfg?.asuransi_min || 0) : 0);
 
@@ -708,7 +711,8 @@
       </div>
       <div class="gp-fpane" data-fpane="barang">
       ${ed ? `<div class="gp-ppnmode" id="gpfPpn">${ppnToggle()}</div>` : ""}
-      ${ed ? `<div class="gp-search"><span aria-hidden="true">🔍</span><input id="gpfSearch" type="search" autocomplete="off" placeholder="Cari barang dari Search Desc, deskripsi, atau No. Item, lalu Enter" aria-controls="gpfSugg" aria-expanded="false" /><ul class="gp-sugg" id="gpfSugg" role="listbox" hidden></ul></div>` : ""}
+      ${ed ? `<div class="gp-search"><span aria-hidden="true">🔍</span><input id="gpfSearch" type="search" autocomplete="off" placeholder="Cari barang dari Search Desc, deskripsi, atau No. Item, lalu Enter" aria-controls="gpfSugg" aria-expanded="false" /><ul class="gp-sugg" id="gpfSugg" role="listbox" hidden></ul></div>
+        <div class="gp-glbar"><button type="button" class="btn light sm" data-addgl title="Untuk jasa konfigurasi, teskom, instalasi, dll. yang tidak punya No. Item">➕ Baris GL (jasa / non-item)</button><span class="hint">Deskripsi, qty, harga jual &amp; HPP diisi manual.</span></div>` : ""}
       <div class="table-wrap gp-lines-wrap"><table class="gp-lines" id="gpfLines"></table></div>
       <div class="gp-fnext"><button type="button" class="btn light" data-ftab="biaya">Lanjut ke Biaya &amp; Laba →</button></div>
       </div>
@@ -753,7 +757,8 @@
   function renderLines() {
     const ed = canEdit(), see = seeHpp();
     const rows = F.lines.map((l, i) => {
-      const it = st.itemMap.get(l.item_no);
+      const gl = isGL(l);
+      const it = gl ? null : st.itemMap.get(l.item_no);
       const stok = it ? +it.stok : null;
       const sub = (+l.qty || 0) * (+l.harga_jual || 0);
       const hsub = l.hpp == null ? null : (+l.qty || 0) * l.hpp;
@@ -767,10 +772,14 @@
         : (i === 0 ? `<td class="gp-locked" colspan="5" rowspan="${F.lines.length}">🔒 ${st.boleh ? "HPP terkunci" : "diisi Tim Admin"}</td>` : "");
       return `<tr>
         <td class="num">${i + 1}</td>
-        <td class="gp-item"><b>${esc(l.search_desc || l.item_no || "–")}</b><small>${esc(l.deskripsi || "")}${l.item_no ? ` · ${esc(l.item_no)}` : ""}</small>
-          ${ed ? `<select class="gp-kat" data-li="${i}" data-lk="kat_berat" title="Kategori berat untuk ongkir & packing">${katOptions(l.kat_berat)}</select>`
+        <td class="gp-item">${gl ? (ed
+            ? `<span class="badge b-purple gp-glbadge">GL</span><input class="gp-txt gp-gldesc${l.search_desc ? "" : " need"}" data-li="${i}" data-lk="search_desc" value="${esc(l.search_desc || "")}" placeholder="Deskripsi, mis. Jasa konfigurasi" aria-label="Deskripsi GL baris ${i + 1}" maxlength="120" />
+               <input class="gp-txt gp-gldet" data-li="${i}" data-lk="deskripsi" value="${esc(l.deskripsi || "")}" placeholder="Detail (opsional), mis. Teskom 3 ruang meeting" aria-label="Detail GL baris ${i + 1}" maxlength="250" />`
+            : `<b>${esc(l.search_desc || "–")}</b><small>${esc(l.deskripsi || "")}${l.deskripsi ? " · " : ""}<span class="badge b-purple">GL</span></small>`)
+          : `<b>${esc(l.search_desc || l.item_no || "–")}</b><small>${esc(l.deskripsi || "")}${l.item_no ? ` · ${esc(l.item_no)}` : ""}</small>`}
+          ${gl ? "" : ed ? `<select class="gp-kat" data-li="${i}" data-lk="kat_berat" title="Kategori berat untuk ongkir & packing">${katOptions(l.kat_berat)}</select>`
                : (l.kat_berat != null && beratList()[l.kat_berat] ? `<small class="muted">Ongkir: ${esc(beratList()[l.kat_berat].nama)}</small>` : "")}</td>
-        <td class="num">${stok == null ? dash : stok > 0 ? nf.format(stok) : `<span class="badge b-orange">tanpa stok</span>`}</td>
+        <td class="num">${gl ? `<span class="muted" title="Baris GL tidak memakai stok">jasa</span>` : stok == null ? dash : stok > 0 ? nf.format(stok) : `<span class="badge b-orange">tanpa stok</span>`}</td>
         <td class="num">${ed ? `<input class="gp-num qty" type="number" min="0" step="1" data-li="${i}" data-lk="qty" value="${l.qty}" aria-label="Qty baris ${i + 1}" />` : nf.format(l.qty)}</td>
         <td class="num">${ed ? `<input class="gp-num price${l.harga_jual ? "" : " need"}" type="number" min="0" step="1" data-li="${i}" data-lk="harga_jual" value="${l.harga_jual ? (isIncl() ? Math.round(l.harga_jual * ppnF()) : +(+l.harga_jual).toFixed(2)) : 0}" aria-label="Harga jual baris ${i + 1} ${isIncl() ? "include" : "exclude"} PPN" />
           ${l.harga_jual ? `<span class="gp-ppn-hint">${isIncl() ? `= DPP ${rp(l.harga_jual)}` : `incl PPN ${rp(l.harga_jual * ppnF())}`}</span>` : ""}` : rp(l.harga_jual)}</td>
@@ -955,12 +964,12 @@
     }
     if (t.dataset.lk) {
       const l = F.lines[+t.dataset.li]; const k = t.dataset.lk;
-      if (k === "note") l.note = t.value;
+      if (k === "note" || k === "search_desc" || k === "deskripsi") { l[k] = t.value; if (k === "search_desc") t.classList.toggle("need", !t.value.trim()); }
       else if (k === "kat_berat") l.kat_berat = t.value === "" ? null : +t.value;
       else if (k === "hpp") { l.hpp = t.value === "" ? null : Math.max(0, +t.value || 0); const ac = acuanOf(l.item_no); l.manual = !(ac && ac.src === "uc" && ac.hpp === l.hpp); l.src = ac && ac.hpp === l.hpp ? ac.src : "manual"; }
       else if (k === "harga_jual") { const v = Math.max(0, +t.value || 0); l.harga_jual = isIncl() ? Math.round((v / ppnF()) * 100) / 100 : v; }
       else l[k] = Math.max(0, +t.value || 0);
-      if (k !== "note") { readHeaderFields(); renderLines(); }
+      if (!["note", "search_desc", "deskripsi"].includes(k)) { readHeaderFields(); renderLines(); }
       return;
     }
     if (t.dataset.hk) {
@@ -1040,7 +1049,16 @@
       const meta = `${+it.stok > 0 ? `stok ${nf.format(it.stok)}` : "tanpa stok"}${see ? ` · HPP ${ac ? `${rp(ac.hpp)}${ac.src !== "uc" ? ` (${ac.src === "avg" ? "avg ledger" : "rata-rata stok"})` : ""}` : "isi manual"}` : ""}`;
       return `<li><button type="button" role="option" data-sno="${esc(it.no)}" class="${i === sAct ? "act" : ""}"><span class="sd">${esc(it.search_desc || it.no)}</span><span class="ds">${esc(it.deskripsi || "")}</span><span class="mt">${meta}</span></button></li>`;
     }).join("") : `<li class="empty">${st.items.length ? "Tidak ada barang yang cocok." : "Data item belum diunggah Tim Admin."}</li>`;
+    ul.innerHTML += `<li><button type="button" class="gp-sugg-gl" data-sgl="${esc(q)}"><span class="sd">➕ Tambah sebagai baris GL</span><span class="ds">“${esc(q)}” — jasa / non-item, harga &amp; HPP diisi manual</span></button></li>`;
     ul.hidden = false; inp.setAttribute("aria-expanded", "true");
+  }
+  function addGL(desc = "") {
+    readHeaderFields();
+    F.lines.push({ item_no: GL_NO, search_desc: desc, deskripsi: "", qty: 1, harga_jual: 0, kat_berat: null, note: "", hpp: null, manual: true, src: "manual" });
+    const inp = $("#gpfSearch"); if (inp) inp.value = ""; const ul = $("#gpfSugg"); if (ul) ul.hidden = true;
+    renderLines();
+    const el = desc ? $$("#gpfLines input.price") : $$("#gpfLines input.gp-gldesc");
+    el[el.length - 1]?.focus();
   }
   function addItem(no) {
     const it = st.itemMap.get(no); if (!it) return;
@@ -1062,7 +1080,11 @@
     else if (e.key === "ArrowUp") { e.preventDefault(); sAct = Math.max(sAct - 1, 0); renderSugg(); }
     else if (e.key === "Escape") { e.stopPropagation(); ul.hidden = true; }
   });
-  $("#gpForm").addEventListener("mousedown", (e) => { const b = e.target.closest("[data-sno]"); if (b) { e.preventDefault(); addItem(b.dataset.sno); } });
+  $("#gpForm").addEventListener("mousedown", (e) => {
+    const b = e.target.closest("[data-sno]"); if (b) { e.preventDefault(); addItem(b.dataset.sno); return; }
+    const g = e.target.closest("[data-sgl]"); if (g) { e.preventDefault(); addGL(g.dataset.sgl); }
+  });
+  $("#gpForm").addEventListener("click", (e) => { if (e.target.closest("[data-addgl]")) addGL(); });
   $("#gpForm").addEventListener("focusout", (e) => { if (e.target.id === "gpfSearch") setTimeout(() => { const ul = $("#gpfSugg"); if (ul) ul.hidden = true; }, 150); });
 
   // ---------- Simpan & aksi ----------
@@ -1080,6 +1102,8 @@
       if (!confirm("Project Code masih kosong (wajib diisi sebelum GP diajukan). Tetap simpan sebagai draft?")) return;
     }
     if (!F.lines.length && (ajukan || andCetak)) { goTab("barang"); return fmsg("Tambahkan minimal 1 barang."); }
+    F.lines.forEach((l) => { if (isGL(l)) { l.search_desc = (l.search_desc || "").trim(); l.deskripsi = (l.deskripsi || "").trim(); l.kat_berat = null; } });
+    if (F.lines.some((l) => isGL(l) && !l.search_desc)) { goTab("barang"); return fmsg("Isi deskripsi untuk setiap baris GL (mis. Jasa konfigurasi)."); }
     if (ajukan && F.lines.some((l) => !(+l.harga_jual > 0))) { goTab("barang"); return fmsg("Isi harga jual semua barang sebelum mengajukan."); }
     if (ajukan && !tanpaTtd && me()?.gp_peran === "pembuat" && !(await ttdLoad())) {
       TT.after = () => simpan({ ajukan: true });
