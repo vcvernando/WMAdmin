@@ -341,10 +341,12 @@
     const hppT = ada.reduce((a, l) => a + (+l.qty || 0) * (+l.hpp || 0), 0);
     const gp = dpp - hppT;
     const ops = (b.ongkir_pembeli ? 0 : +b.biaya_kirim || 0) + (+b.biaya_packing || 0) + (+b.biaya_asuransi || 0) + (+b.biaya_insentif || 0) + (+b.biaya_instalasi || 0) + (+b.biaya_lain || 0);
-    const net = gp - ops;
+    // pendapatan lain-lain (mis. Credit Note support principal) menambah laba bersih, terpisah dari biaya
+    const pend = (+b.pend_cn || 0) + (+b.pend_lain || 0);
+    const net = gp - ops + pend;
     const cof = +st.cfg?.cost_of_fund || 0;
     return {
-      dpp, hppT, gp, ops, net, kurang, gpPct: dpp ? gp / dpp : null, netPct: dpp ? net / dpp : null,
+      dpp, hppT, gp, ops, pend, net, kurang, gpPct: dpp ? gp / dpp : null, netPct: dpp ? net / dpp : null,
       rCogs: hppT ? net / hppT : null, rOpex: hppT + ops ? net / (hppT + ops) : null, rCof: hppT + ops ? net / ((hppT + ops) * (1 + cof)) : null,
       ppn: dpp * (+st.cfg?.ppn_persen || 0), ceo: dpp > 0 && kurang === 0 && net / dpp < (+st.cfg?.batas_laba_bersih || 0),
     };
@@ -579,7 +581,7 @@
     F = {
       id: h?.id || null,
       h: h ? { ...h } : { status: "Draft", kode: me()?.gp_kode || st.kodes[0]?.kode || (isTim() ? "__baru" : undefined), dibuat_oleh: me()?.id, dibuat_nama: me()?.nama, revisi: 0, moda: "laut", berat_volume: true, asuransi: null, tujuan: "",
-        biaya_insentif: 0, biaya_instalasi: 0, biaya_lain: 0 },
+        biaya_insentif: 0, biaya_instalasi: 0, biaya_lain: 0, pend_cn: 0, pend_cn_ket: "", pend_lain: 0, pend_lain_ket: "" },
       lines,
       logs: [],
       tab: h ? "barang" : "info",
@@ -675,6 +677,7 @@
       biaya_kirim: h.ongkir_manual ? Math.max(0, +h.biaya_kirim || 0) : o.biaya, ongkir_manual: !!h.ongkir_manual, ongkir_pembeli: !!h.ongkir_pembeli,
       biaya_packing: packOn ? pk.total : 0, biaya_asuransi: Math.round(asuransiOf(dppAs, asurOn)),
       biaya_insentif: +h.biaya_insentif || 0, biaya_instalasi: +h.biaya_instalasi || 0, biaya_lain: +h.biaya_lain || 0,
+      pend_cn: +h.pend_cn || 0, pend_lain: +h.pend_lain || 0,
     };
   }
 
@@ -861,7 +864,12 @@
       <div class="gp-kv"><span>Asuransi<small>${esc(asInfo)}</small></span><span><label class="check sm"><input type="checkbox" data-hk="asuransi" ${b.asurOn ? "checked" : ""} ${dis} /> ${rp(b.biaya_asuransi)}</label></span></div>
       ${[["biaya_insentif", "Cadangan insentif"], ["biaya_instalasi", "Instalasi & teknisi"], ["biaya_lain", "Biaya lain-lain"]].map(([k, lb]) =>
         `<div class="gp-kv"><span>${lb}</span><span>${ed ? `<input class="gp-num" type="number" min="0" step="10000" data-hk="${k}" value="${+h[k] || 0}" aria-label="${lb}" />` : rp(h[k])}</span></div>`).join("")}
-      <div class="gp-kv total"><span>Total biaya operasional</span><span>${rp(ops)}</span></div>`;
+      <div class="gp-kv total"><span>Total biaya operasional</span><span>${rp(ops)}</span></div>
+      <h3 class="gp-pend-h">Pendapatan lain-lain <small>menambah laba bersih</small></h3>
+      ${[["pend_cn", "Credit Note support principal", "principal / no. CN, mis. Samsung CN-2026-014"], ["pend_lain", "Pendapatan lain-lain", "keterangan, mis. rebate / komisi"]].map(([k, lb, ph]) =>
+        `<div class="gp-kv gp-pend"><span>${lb}${ed ? `<input class="gp-txt gp-pend-ket" data-hk="${k}_ket" value="${esc(h[k + "_ket"] || "")}" placeholder="${ph}" maxlength="120" aria-label="Keterangan ${lb}" />` : h[k + "_ket"] ? `<small>${esc(h[k + "_ket"])}</small>` : ""}</span>
+          <span>${ed ? `<input class="gp-num" type="number" min="0" step="10000" data-hk="${k}" value="${+h[k] || 0}" aria-label="${lb}" />` : rp(h[k])}</span></div>`).join("")}
+      <div class="gp-kv total gp-pend-tot"><span>Total pendapatan lain-lain</span><span>+ ${rp(b.pend_cn + b.pend_lain)}</span></div>`;
 
     const r = ringkas(F.lines, b);
     const batas = +st.cfg.batas_laba_bersih || 0;
@@ -875,6 +883,7 @@
         <div class="gp-kv"><span>Total HPP estimate</span><span>${rp(r.hppT)}</span></div>
         <div class="gp-kv"><span>Laba kotor (GP)</span><span>${rp(r.gp)} · ${pct(r.gpPct)}</span></div>
         <div class="gp-kv"><span>Biaya operasional</span><span>− ${rp(r.ops)}</span></div>
+        ${r.pend ? `<div class="gp-kv gp-pend-sum"><span>Pendapatan lain-lain${F.h.pend_cn ? "<small>termasuk Credit Note principal</small>" : ""}</span><span>+ ${rp(r.pend)}</span></div>` : ""}
         <div class="gp-kv total"><span>Laba bersih proyek</span><span>${rp(r.net)}</span></div>
         <div class="gp-kv"><span>Net GP ÷ Sales · batas ${pct(batas)}</span><span>${pct(r.netPct)}</span></div>
         <div class="gp-kv"><span>Net GP ÷ COGS</span><span>${pct(r.rCogs)}</span></div>
@@ -1005,6 +1014,7 @@
       else if (k === "berat_volume") F.h.berat_volume = t.checked;
       else if (k === "asuransi") F.h.asuransi = t.checked;
       else if (k === "ongkir_pembeli") F.h.ongkir_pembeli = t.checked;
+      else if (/_ket$/.test(k)) { F.h[k] = t.value; return; }
       else if (k === "biaya_kirim") { F.h.biaya_kirim = Math.max(0, +t.value || 0); F.h.ongkir_manual = true; }
       else F.h[k] = Math.max(0, +t.value || 0);
       readHeaderFields();
@@ -1191,7 +1201,8 @@
       sales: h.sales, no_po: h.no_po, bendera: h.bendera, wapu: h.wapu, kurs: h.kurs === "" || h.kurs == null ? "" : String(P.num(h.kurs)),
       tujuan: h.tujuan, moda: h.moda || "laut", berat_volume: h.berat_volume !== false, asuransi: h.asuransi, packing: h.packing ?? null,
       biaya_kirim: b.biaya_kirim, ongkir_manual: b.ongkir_manual, ongkir_pembeli: b.ongkir_pembeli, biaya_packing: b.biaya_packing, biaya_asuransi: b.biaya_asuransi,
-      biaya_insentif: b.biaya_insentif, biaya_instalasi: b.biaya_instalasi, biaya_lain: b.biaya_lain, berat_ditagih: b.o.ditagih || "",
+      biaya_insentif: b.biaya_insentif, biaya_instalasi: b.biaya_instalasi, biaya_lain: b.biaya_lain,
+      pend_cn: b.pend_cn, pend_cn_ket: (h.pend_cn_ket || "").trim(), pend_lain: b.pend_lain, pend_lain_ket: (h.pend_lain_ket || "").trim(), berat_ditagih: b.o.ditagih || "",
       catatan: h.catatan,
       lines: F.lines.map((l) => ({ item_no: l.item_no, search_desc: l.search_desc, deskripsi: l.deskripsi, qty: +l.qty || 0, harga_jual: +l.harga_jual || 0,
         kat_berat: l.kat_berat, note: l.note, ...(seeHpp() ? { hpp: l.hpp, manual: !!l.manual } : {}) })),
@@ -1401,6 +1412,9 @@
         <div class="gpx-ops">
           <table>${ops.map(([k, v, x]) => `<tr><th>${k}${x ? `<i>${esc(x)}</i>` : ""}</th><td class="rp"><span>Rp</span><span>${+v ? rp(v) : "-"}</span></td></tr>`).join("")}</table>
           <div class="gpx-tot"><span>Operational Cost, Total</span><b class="rp"><span>Rp</span><span>${rp(r.ops)}</span></b></div>
+          ${r.pend ? `<table class="gpx-pend">${[["Credit Note support principal", g.pend_cn, g.pend_cn_ket], ["Pendapatan lain-lain", g.pend_lain, g.pend_lain_ket]].filter(([, v]) => +v)
+            .map(([k, v, x]) => `<tr><th>${k}${x ? `<i>${esc(x)}</i>` : ""}</th><td class="rp"><span>Rp</span><span>${rp(v)}</span></td></tr>`).join("")}</table>
+          <div class="gpx-tot inc"><span>Other Income, Total</span><b class="rp"><span>Rp</span><span>${rp(r.pend)}</span></b></div>` : ""}
           <div class="gpx-tot net"><span>Laba Bersih Proyek / Net Profit Project</span><b class="rp"><span>Rp</span><span>${rp(r.net)}</span></b></div>
         </div>
       </div>
