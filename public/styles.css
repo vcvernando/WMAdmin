@@ -1271,3 +1271,5 @@ body.va-on .sb-user { outline: 2px dashed #e0a800; outline-offset: 2px; border-r
 .gp-pend-tot, .gp-pend-sum > span:last-child { color: var(--green); }
 .gpx-ops .gpx-pend { margin-top: 4px; }
 .gpx-tot.inc { background: #e2efda !important; margin-bottom: 3px; }
+.gp-pend-add { margin-top: 10px; }
+.gp-pend-h .gp-pend-del { float: right; }

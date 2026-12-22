@@ -865,11 +865,12 @@
       ${[["biaya_insentif", "Cadangan insentif"], ["biaya_instalasi", "Instalasi & teknisi"], ["biaya_lain", "Biaya lain-lain"]].map(([k, lb]) =>
         `<div class="gp-kv"><span>${lb}</span><span>${ed ? `<input class="gp-num" type="number" min="0" step="10000" data-hk="${k}" value="${+h[k] || 0}" aria-label="${lb}" />` : rp(h[k])}</span></div>`).join("")}
       <div class="gp-kv total"><span>Total biaya operasional</span><span>${rp(ops)}</span></div>
-      <h3 class="gp-pend-h">Pendapatan lain-lain <small>menambah laba bersih</small></h3>
+      ${!(F.pendOn || +h.pend_cn || +h.pend_lain || h.pend_cn_ket || h.pend_lain_ket) ? (ed ? `<div class="gp-pend-add"><button type="button" class="btn light sm" data-fact="pend-on" title="Mis. Credit Note support dari principal yang menutup minus">➕ Tambah pendapatan lain-lain / CN principal</button></div>` : "") : `
+      <h3 class="gp-pend-h">Pendapatan lain-lain <small>menambah laba bersih</small>${ed ? `<button type="button" class="btn light sm gp-pend-del" data-fact="pend-off" title="Hapus bagian pendapatan lain-lain">✕ Hapus</button>` : ""}</h3>
       ${[["pend_cn", "Credit Note support principal", "principal / no. CN, mis. Samsung CN-2026-014"], ["pend_lain", "Pendapatan lain-lain", "keterangan, mis. rebate / komisi"]].map(([k, lb, ph]) =>
         `<div class="gp-kv gp-pend"><span>${lb}${ed ? `<input class="gp-txt gp-pend-ket" data-hk="${k}_ket" value="${esc(h[k + "_ket"] || "")}" placeholder="${ph}" maxlength="120" aria-label="Keterangan ${lb}" />` : h[k + "_ket"] ? `<small>${esc(h[k + "_ket"])}</small>` : ""}</span>
           <span>${ed ? `<input class="gp-num" type="number" min="0" step="10000" data-hk="${k}" value="${+h[k] || 0}" aria-label="${lb}" />` : rp(h[k])}</span></div>`).join("")}
-      <div class="gp-kv total gp-pend-tot"><span>Total pendapatan lain-lain</span><span>+ ${rp(b.pend_cn + b.pend_lain)}</span></div>`;
+      <div class="gp-kv total gp-pend-tot"><span>Total pendapatan lain-lain</span><span>+ ${rp(b.pend_cn + b.pend_lain)}</span></div>`}`;
 
     const r = ringkas(F.lines, b);
     const batas = +st.cfg.batas_laba_bersih || 0;
@@ -1053,6 +1054,8 @@
     if (a === "ttd") return simpanTtd();
     if (a === "serah") return serah();
     if (a === "hapus") return hapus();
+    if (a === "pend-on") { readHeaderFields(); F.pendOn = true; renderPanels(); $("#gpfOps [data-hk='pend_cn_ket']")?.focus(); return; }
+    if (a === "pend-off") { readHeaderFields(); F.pendOn = false; Object.assign(F.h, { pend_cn: 0, pend_cn_ket: "", pend_lain: 0, pend_lain_ket: "" }); renderPanels(); return; }
     if (a === "nomor") return ubahNomor();
   });
   $("#gpForm").addEventListener("submit", (e) => e.preventDefault());
