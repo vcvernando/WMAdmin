@@ -1249,3 +1249,7 @@ body.va-on .sb-user { outline: 2px dashed #e0a800; outline-offset: 2px; border-r
 .gp-sugg .gp-sugg-gl { border-top: 1px dashed var(--line); }
 .gp-sugg .gp-sugg-gl .sd { color: var(--purple); }
 .gp-txt.need { border-color: var(--orange); background: var(--orange-bg); }
+/* ---------- TTD IAM ---------- */
+.adm-ttd { grid-column: 1 / -1; flex-basis: 100%; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; }
+.adm-ttd img { height: 28px; max-width: 110px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
+#gpActions .btn.warn-dot, .act-group .btn.warn-dot { border-color: var(--orange); color: var(--orange); }

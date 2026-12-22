@@ -93,7 +93,7 @@
     <button class="btn primary" data-gact="new">＋ GP Baru</button>
     <button class="btn ghost" data-gact="refresh" title="Muat ulang data">⟳</button>
     <button class="btn ghost" data-gact="ongkir" data-more="Alat" data-ml="🚚 Kalkulator ongkir" title="Kalkulator ongkir ke semua tujuan">🚚 Ongkir</button>
-    <button class="btn ghost" data-gact="ttd" data-more="Alat" data-ml="✍ Tanda tangan saya" title="Simpan tanda tangan digital Anda (otomatis menempel di kotak IAM saat GP diajukan)">✍ Tanda tangan saya</button>
+    <button class="btn ghost" data-gact="ttd" title="Simpan tanda tangan digital Anda (otomatis menempel di kotak IAM saat GP diajukan)">✍ TTD saya</button>
     <button class="btn ghost" data-gact="xlsx" data-more="Data" data-ml="⬇ Unduh daftar GP (Excel)" title="Unduh daftar GP (.xlsx) sesuai filter">⬇ Excel</button>
     <button class="btn ghost" data-gact="unggah" data-tim data-more="Data" data-ml="⬆ Unggah item list / ledger" title="Unggah item list / item ledger (Excel)">⬆ Unggah data</button>
     <button class="btn ghost" data-gact="set" data-tim data-more="Pengaturan" data-ml="⚙ Pengaturan GP" title="Batas laba bersih, asuransi, packing, tarif ongkir, approver">⚙</button>
@@ -127,15 +127,16 @@
   const head = (title, id = "") => `<header class="modal-head"><h2 ${id ? `id="${id}"` : ""}>${title}</h2><button type="button" class="close" data-gclose aria-label="Tutup">✕</button></header>`;
 
   const mForm = modal("gpFormModal", "gp-panel", `<form id="gpForm" novalidate class="gp-form"></form>`);
-  const mTtd = modal("gpTtdModal", "narrow", `${head("✍ Tanda tangan saya")}
+  const mTtd = modal("gpTtdModal", "narrow", `${head("✍ Tanda tangan saya", "gpTtdTitle")}
     <div class="form-grid one gp-ttdm">
-      <p class="hint">Tanda tangan ini otomatis menempel di kotak <b>IAM</b> setiap kali Anda mengajukan GP. Hanya Anda yang bisa melihat &amp; menggantinya.</p>
+      <p class="hint" id="gpTtdIntro"></p>
       <div class="gp-ttdm-tabs"><button type="button" class="btn light sm on" data-tm="gambar">Gambar di layar</button><button type="button" class="btn light sm" data-tm="unggah">Unggah foto</button></div>
       <div data-tp="unggah" hidden><input type="file" id="gpTtdFile" accept="image/png,image/jpeg" />
         <p class="hint">Foto tanda tangan di kertas putih, tinta gelap. Latar putih otomatis dibuat transparan.</p></div>
       <canvas id="gpTtdCanvas" width="600" height="220"></canvas>
       <div class="gp-ttdm-row"><span class="hint" id="gpTtdHint">Tanda tangan di kotak pakai jari / mouse / touchpad</span><button type="button" class="btn light sm" data-tm-clear>Hapus coretan</button></div>
       <div class="gp-ttdm-prev"><span class="hint">Tersimpan:</span><div id="gpTtdPrev"></div></div>
+      <p class="hint" id="gpTtdOleh"></p>
       <p class="auth-msg" id="gpTtdMsg" role="alert"></p>
       <footer class="modal-foot"><button type="button" class="btn light danger" data-tm-del>Hapus tanda tangan</button><span style="flex:1"></span><button type="button" class="btn light" data-gclose>Tutup</button><button type="button" class="btn primary" data-tm-save>Simpan</button></footer>
     </div>`);
@@ -241,6 +242,7 @@
       const ids = new Set(st.headers.map((h) => h.id));
       st.lines = lines.filter((l) => ids.has(l.gp_id));
       await loadHpp();
+      if (me()?.gp_peran === "pembuat" && !W.viewAsReal?.()) { await ttdLoad(true); applyActions(); }
       st.loaded = true;
       $("#gpAsOf").textContent = `GP · dimuat ${fmtDateTime(new Date().toISOString())}`;
       render();
@@ -425,6 +427,8 @@
     if (st.akses === "finance") parts.push(`<span class="gp-chip" title="Akses Finance: melihat semua GP &amp; konfirmasi terima dokumen">👁 Akses Finance</span>`);
     if (!can("semua_gp") && me()?.gp_kode) parts.push(`<span class="gp-chip">GP kode <strong>${esc(me().gp_kode)}</strong></span>`);
     if (!me()?.gp_kode && !isTim() && can("buat")) parts.push(`<span class="gp-chip warn">Akun Anda belum punya kode GP, jadi belum bisa membuat GP. ${isAdmin() ? "Isi kode Anda di 👥 Kelola Akun &amp; Akses → kolom GP Calculation." : "Minta admin mengisinya di Kelola Akun &amp; Akses."}</span>`);
+    if (me()?.gp_peran === "pembuat" && can("buat") && TT.loaded && !TT.img && !window.WM.viewAsReal?.())
+      parts.push(`<span class="gp-chip warn">✍ Tanda tangan digital Anda belum disimpan. Wajib sebelum mengajukan GP (menempel otomatis di kotak IAM).</span><button class="btn primary sm" data-gact="ttd">Simpan tanda tangan</button>`);
     $("#gpBanner").innerHTML = parts.join("");
   }
 
@@ -539,7 +543,10 @@
     $$("[data-tim]", actions).forEach((b) => (b.hidden = !isTim()));
     $$("[data-admin]", actions).forEach((b) => (b.hidden = !isAdmin()));
     $('[data-gact="new"]', actions).hidden = !st.akses || !can("buat");
-    $('[data-gact="ttd"]', actions).hidden = !st.akses || !can("buat") || me()?.gp_peran !== "pembuat";
+    const bt = $('[data-gact="ttd"]', actions);
+    bt.hidden = !st.akses || !can("buat") || me()?.gp_peran !== "pembuat";
+    bt.classList.toggle("warn-dot", !bt.hidden && TT.loaded && !TT.img);
+    bt.textContent = !bt.hidden && TT.loaded && !TT.img ? "✍ Simpan TTD" : "✍ TTD saya";
     $('[data-gact="ongkir"]', actions).hidden = !st.akses || !can("ongkir");
     $('[data-gact="unggah"]', actions).hidden = !can("unggah");
     $('[data-gact="xlsx"]', actions).hidden = !st.akses;
@@ -1331,13 +1338,18 @@
   // =====================================================================
   // TANDA TANGAN DIGITAL PEMBUAT (kotak IAM)
   // =====================================================================
-  const TT = { img: null, loaded: false, dirty: false };
+  const TT = { img: null, oleh: null, loaded: false, dirty: false, target: null };
   const ttdCv = () => $("#gpTtdCanvas");
   async function ttdLoad(force) {
     if (TT.loaded && !force) return TT.img;
-    const { data } = await sb.from("gp_ttd_saya").select("img").maybeSingle();
-    TT.img = data?.img || null; TT.loaded = true;
+    const { data } = await sb.from("gp_ttd_saya").select("img, diset_oleh").maybeSingle();
+    TT.img = data?.img || null; TT.oleh = data?.diset_oleh || null; TT.loaded = true;
     return TT.img;
+  }
+  // tanda tangan akun lain (admin, dari Kelola Akun)
+  async function ttdLoadUser(uid) {
+    const { data } = await sb.rpc("gp_ttd_status");
+    return (data || []).find((r) => r.user_id === uid) || null;
   }
   function ttdClear() { const c = ttdCv(); c.getContext("2d").clearRect(0, 0, c.width, c.height); TT.dirty = false; }
   function ttdMode(m) {
@@ -1345,13 +1357,24 @@
     $('[data-tp="unggah"]', mTtd).hidden = m !== "unggah";
     $("#gpTtdHint").textContent = m === "unggah" ? "Pratinjau hasil unggahan" : "Tanda tangan di kotak pakai jari / mouse / touchpad";
   }
-  async function openTtd() {
-    $("#gpTtdMsg").textContent = ""; ttdClear(); ttdMode("gambar"); $("#gpTtdFile").value = "";
+  async function openTtd(target = null, after = null) {
+    TT.target = target; if (after) TT.after = after;
+    $("#gpTtdMsg").textContent = ""; ttdClear(); ttdMode(target ? "unggah" : "gambar"); $("#gpTtdFile").value = "";
+    $("#gpTtdTitle").textContent = target ? `✍ Tanda tangan ${target.nama}` : "✍ Tanda tangan saya";
+    $("#gpTtdIntro").innerHTML = target
+      ? `Simpankan tanda tangan <b>${esc(target.nama)}</b> (mis. dari foto tanda tangan di kertas). Akan menempel otomatis di kotak <b>IAM</b> saat ia mengajukan GP. Tercatat disimpan oleh Anda; pemilik akun bisa menggantinya sendiri.`
+      : `Tanda tangan ini otomatis menempel di kotak <b>IAM</b> setiap kali Anda mengajukan GP. Hanya Anda (dan admin) yang bisa melihat &amp; menggantinya.`;
+    $("#gpTtdPrev").innerHTML = `<span class="hint">memuat…</span>`; $("#gpTtdOleh").textContent = "";
     mTtd.hidden = false;
-    const img = await ttdLoad(true);
+    let img, oleh, at;
+    if (target) { const r = await ttdLoadUser(target.id); img = r?.img; oleh = r?.diset_oleh; at = r?.updated_at; }
+    else { img = await ttdLoad(true); oleh = TT.oleh; }
     $("#gpTtdPrev").innerHTML = img ? `<img src="${img}" alt="tanda tangan tersimpan" />` : `<span class="hint">belum ada</span>`;
+    $("#gpTtdOleh").textContent = img ? [oleh ? `Disimpankan oleh ${oleh}` : target ? "Disimpan sendiri oleh pemilik akun" : "", at ? fmtDateTime(at) : ""].filter(Boolean).join(" · ") : "";
     $("[data-tm-del]", mTtd).hidden = !img;
   }
+  W.gpOpenTtd = openTtd;
+  document.addEventListener("wm:logout", () => { TT.img = TT.oleh = TT.target = null; TT.loaded = false; });
   (function ttdDraw() {
     const c = ttdCv(); const x = c.getContext("2d"); let on = false;
     const pos = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
@@ -1400,14 +1423,16 @@
     if (t.hasAttribute("data-tm-save")) {
       img = ttdExport();
       if (!img) { msg.textContent = "Kotak masih kosong. Buat tanda tangan atau unggah foto dulu."; msg.className = "auth-msg err"; return; }
-    } else if (!confirm("Hapus tanda tangan digital Anda? GP yang sudah diajukan tidak berubah.")) return;
+    } else if (!confirm(TT.target ? `Hapus tanda tangan digital ${TT.target.nama}? GP yang sudah diajukan tidak berubah.` : "Hapus tanda tangan digital Anda? GP yang sudah diajukan tidak berubah.")) return;
     t.disabled = true;
-    const { error } = await sb.rpc("gp_ttd_simpan", { p_img: img });
+    const tg = TT.target;
+    const { error } = tg ? await sb.rpc("gp_ttd_admin", { p_user: tg.id, p_img: img }) : await sb.rpc("gp_ttd_simpan", { p_img: img });
     t.disabled = false;
     if (error) { msg.textContent = authError(error); msg.className = "auth-msg err"; return; }
-    TT.img = img || null; TT.loaded = true;
+    if (!tg) { TT.img = img || null; TT.oleh = null; TT.loaded = true; applyActions(); if (st.loaded) renderBanner(); }
     mTtd.hidden = true;
-    toast(img ? "Tanda tangan disimpan. Akan menempel otomatis saat GP diajukan." : "Tanda tangan dihapus.");
+    toast(img ? (tg ? `Tanda tangan ${tg.nama} disimpan.` : "Tanda tangan disimpan. Akan menempel otomatis saat GP diajukan.") : "Tanda tangan dihapus.");
+    if (tg) { TT.target = null; const cb = TT.after; TT.after = null; cb?.(); return; }
     if (TT.after) { const cb = TT.after; TT.after = null; if (img) cb(); }
   });
 
