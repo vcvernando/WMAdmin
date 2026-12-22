@@ -1241,6 +1241,14 @@ body.va-on .sb-user { outline: 2px dashed #e0a800; outline-offset: 2px; border-r
   .ou-gp-qty { grid-row: 1; grid-column: 2; }
 }
 
+/* ---------- Baris GL (jasa / non-item) di GP ---------- */
+.gp-glbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0 8px; }
+.gp-item .gp-glbadge { margin-bottom: 3px; }
+.gp-item .gp-gldesc, .gp-item .gp-gldet { display: block; width: 100%; min-width: 200px; margin-top: 3px; }
+.gp-item .gp-gldesc { font-weight: 600; }
+.gp-sugg .gp-sugg-gl { border-top: 1px dashed var(--line); }
+.gp-sugg .gp-sugg-gl .sd { color: var(--purple); }
+.gp-txt.need { border-color: var(--orange); background: var(--orange-bg); }
 /* ---------- TTD IAM ---------- */
 .adm-ttd { grid-column: 1 / -1; flex-basis: 100%; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; }
 .adm-ttd img { height: 28px; max-width: 110px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
