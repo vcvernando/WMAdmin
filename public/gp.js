@@ -322,6 +322,13 @@
   // Baris GL: jasa / non-item (konfigurasi, teskom, instalasi, dst.) tanpa No. Item; deskripsi, qty, harga & HPP diketik manual
   const GL_NO = "GL";
   const isGL = (l) => (l?.item_no || "").toUpperCase() === GL_NO;
+  // Item baru: barang yang belum ada di Navision / item list (belum pernah PO), HPP diisi manual; nanti diganti ke No. Item asli lewat revisi
+  const BARU_NO = "BARU";
+  const isBaru = (l) => (l?.item_no || "").toUpperCase() === BARU_NO;
+  const isManualLine = (l) => isGL(l) || isBaru(l);
+  // item list yang Search Desc-nya sama dengan item baru (sudah masuk Navision)
+  const baruCocok = (l) => (isBaru(l) && l.search_desc ? st.items.find((it) => nrmS(it.search_desc) === nrmS(l.search_desc)) || null : null);
+  const nrmS = (v) => String(v ?? "").trim().toUpperCase().replace(/[\s\-_./]+/g, "");
   const isJasa = (l) => isGL(l) || JASA_RE.test([l.search_desc, l.deskripsi, st.itemMap.get(l.item_no)?.kategori].filter(Boolean).join(" "));
   const dppBarang = (lines) => lines.reduce((a, l) => a + (isJasa(l) ? 0 : (+l.qty || 0) * (+l.harga_jual || 0)), 0);
   const asuransiOf = (dpp, on) => (on ? Math.max(dpp * (+st.cfg?.asuransi_persen || 0), +st.cfg?.asuransi_min || 0) : 0);
@@ -374,7 +381,9 @@
     const hay = [h.no_gp, h.customer, h.project_code, h.deskripsi, h.no_po, h.sales, h.dibuat_nama, h.kode, h.status,
       ...lines.flatMap((l) => [l.search_desc, l.deskripsi, l.item_no])].filter(Boolean).join(" ").toLowerCase();
     const kembar = h.status === "Batal" || h.status === "Diserahkan Finance" ? [] : cariKembar({ ...h, lines });
-    return { ...h, lines, r, umur, late, hay, kembar };
+    const baru = h.status === "Batal" ? [] : lines.filter(isBaru);
+    const baruSiap = baru.filter((l) => baruCocok(l));
+    return { ...h, lines, r, umur, late, hay, kembar, baru, baruSiap };
   }
 
   const KPI = [
@@ -385,7 +394,7 @@
     { k: "signed", label: "Signed, belum diterima Finance", accent: "#1e8e4f", f: (g) => g.status === "Signed" },
     { k: "fin", label: "Diterima Finance", accent: "#1e8e4f", f: (g) => g.status === "Diserahkan Finance" },
     { k: "ceo", label: "Laba bersih < 10% · ajukan CEO", accent: "#c62828", hpp: true, f: (g) => g.r.ceo && g.status !== "Batal" && g.status !== "Diserahkan Finance" },
-    { k: "late", label: "Perlu perhatian", accent: "#d9730d", f: (g) => g.late || g.kembar.length },
+    { k: "late", label: "Perlu perhatian", accent: "#d9730d", f: (g) => g.late || g.kembar.length || g.baruSiap.length },
   ];
 
   function filtered(all) {
@@ -505,7 +514,9 @@
       <td class="num">${g.lines.length ? rp(g.r.dpp) : dash}</td>
       ${see ? `<td class="num">${net}</td>` : ""}
       <td>${progres(g)}</td>
-      <td>${g.late ? `<span class="gp-late">⚠ ${g.umur} hari ${LATE_TXT[g.status]}</span>` : ""}${g.kembar.length ? `<span class="gp-late gp-kembar" title="${esc(g.kembar.map((k) => `${noGp(k.g)}: ${k.alasan}`).join("\n"))}">⚠ Potensi kembar: ${esc(g.kembar.map((k) => noGp(k.g)).join(", "))}</span>` : ""}</td>
+      <td>${g.late ? `<span class="gp-late">⚠ ${g.umur} hari ${LATE_TXT[g.status]}</span>` : ""}${g.kembar.length ? `<span class="gp-late gp-kembar" title="${esc(g.kembar.map((k) => `${noGp(k.g)}: ${k.alasan}`).join("\n"))}">⚠ Potensi kembar: ${esc(g.kembar.map((k) => noGp(k.g)).join(", "))}</span>` : ""}${g.baru.length ? (g.baruSiap.length
+        ? `<span class="gp-late gp-baru-siap" title="${esc(g.baruSiap.map((l) => `${l.search_desc} → ${baruCocok(l).no}`).join("\n"))}">🆕 ${g.baruSiap.length} item baru sudah ada di item list · revisi ke No. Item</span>`
+        : `<span class="gp-baru-tag" title="${esc(g.baru.map((l) => l.search_desc).join("\n"))}">🆕 ${g.baru.length} item baru (belum di Navision)</span>`) : ""}</td>
     </tr>`;
   }
   // ---------- Summary ----------
@@ -719,7 +730,8 @@
       <div class="gp-fpane" data-fpane="barang">
       ${ed ? `<div class="gp-ppnmode" id="gpfPpn">${ppnToggle()}</div>` : ""}
       ${ed ? `<div class="gp-search"><span aria-hidden="true">🔍</span><input id="gpfSearch" type="search" autocomplete="off" placeholder="Cari barang dari Search Desc, deskripsi, atau No. Item, lalu Enter" aria-controls="gpfSugg" aria-expanded="false" /><ul class="gp-sugg" id="gpfSugg" role="listbox" hidden></ul></div>
-        <div class="gp-glbar"><button type="button" class="btn light sm" data-addgl title="Untuk jasa konfigurasi, teskom, instalasi, dll. yang tidak punya No. Item">➕ Baris GL (jasa / non-item)</button><span class="hint">Deskripsi, qty, harga jual &amp; HPP diisi manual.</span></div>` : ""}
+        <div class="gp-glbar"><button type="button" class="btn light sm" data-addgl title="Untuk jasa konfigurasi, teskom, instalasi, dll. yang tidak punya No. Item">➕ Baris GL (jasa / non-item)</button><button type="button" class="btn light sm" data-addbaru title="Barang yang belum ada di Navision (belum pernah PO), HPP estimate diisi manual. Setelah item terdaftar, ganti ke No. Item lewat revisi.">🆕 Item baru (belum di Navision)</button><span class="hint">Deskripsi, harga jual &amp; HPP diisi manual.</span></div>
+        <div class="gp-swapbar" id="gpfSwap" hidden></div>` : ""}
       <div class="table-wrap gp-lines-wrap"><table class="gp-lines" id="gpfLines"></table></div>
       <div class="gp-fnext"><button type="button" class="btn light" data-ftab="biaya">Lanjut ke Biaya &amp; Laba →</button></div>
       </div>
@@ -764,8 +776,8 @@
   function renderLines() {
     const ed = canEdit(), see = seeHpp();
     const rows = F.lines.map((l, i) => {
-      const gl = isGL(l);
-      const it = gl ? null : st.itemMap.get(l.item_no);
+      const gl = isGL(l), baru = isBaru(l), cocok = baru ? baruCocok(l) : null;
+      const it = gl || baru ? null : st.itemMap.get(l.item_no);
       const stok = it ? +it.stok : null;
       const sub = (+l.qty || 0) * (+l.harga_jual || 0);
       const hsub = l.hpp == null ? null : (+l.qty || 0) * l.hpp;
@@ -783,10 +795,16 @@
             ? `<span class="badge b-purple gp-glbadge">GL</span><input class="gp-txt gp-gldesc${l.search_desc ? "" : " need"}" data-li="${i}" data-lk="search_desc" value="${esc(l.search_desc || "")}" placeholder="Deskripsi, mis. Jasa konfigurasi" aria-label="Deskripsi GL baris ${i + 1}" maxlength="120" />
                <input class="gp-txt gp-gldet" data-li="${i}" data-lk="deskripsi" value="${esc(l.deskripsi || "")}" placeholder="Detail (opsional), mis. Teskom 3 ruang meeting" aria-label="Detail GL baris ${i + 1}" maxlength="250" />`
             : `<b>${esc(l.search_desc || "–")}</b><small>${esc(l.deskripsi || "")}${l.deskripsi ? " · " : ""}<span class="badge b-purple">GL</span></small>`)
+          : baru ? (ed
+            ? `<span class="badge b-orange gp-glbadge" title="Belum ada No. Item di Navision">🆕 ITEM BARU</span><input class="gp-txt gp-gldesc${l.search_desc ? "" : " need"}" data-li="${i}" data-lk="search_desc" value="${esc(l.search_desc || "")}" placeholder="Search Desc / tipe, mis. MAXHUB XT65" aria-label="Tipe item baru baris ${i + 1}" maxlength="120" />
+               <input class="gp-txt gp-gldet" data-li="${i}" data-lk="deskripsi" value="${esc(l.deskripsi || "")}" placeholder="Deskripsi, mis. Interactive Flat Panel 65&quot;" aria-label="Deskripsi item baru baris ${i + 1}" maxlength="250" />`
+            : `<b>${esc(l.search_desc || "–")}</b><small>${esc(l.deskripsi || "")}${l.deskripsi ? " · " : ""}<span class="badge b-orange">🆕 item baru</span></small>`)
+            + (cocok ? `<div class="gp-baru-cocok">✅ Sudah ada di item list: <b>${esc(cocok.no)}</b> · ${esc(cocok.search_desc || "")}${ed ? ` <button type="button" class="btn light sm" data-lswap="${i}" data-sno2="${esc(cocok.no)}">Pakai item ini</button>` : ""}</div>` : "")
+            + (ed ? `<button type="button" class="btn light sm gp-swapbtn" data-lswap="${i}" title="Item sudah terdaftar di Navision? Ganti baris ini ke No. Item asli">🔄 Ganti ke No. Item</button>` : "")
           : `<b>${esc(l.search_desc || l.item_no || "–")}</b><small>${esc(l.deskripsi || "")}${l.item_no ? ` · ${esc(l.item_no)}` : ""}</small>`}
           ${gl ? "" : ed ? `<select class="gp-kat" data-li="${i}" data-lk="kat_berat" title="Kategori berat untuk ongkir & packing">${katOptions(l.kat_berat)}</select>`
                : (l.kat_berat != null && beratList()[l.kat_berat] ? `<small class="muted">Ongkir: ${esc(beratList()[l.kat_berat].nama)}</small>` : "")}</td>
-        <td class="num">${gl ? `<span class="muted" title="Baris GL tidak memakai stok">jasa</span>` : stok == null ? dash : stok > 0 ? nf.format(stok) : `<span class="badge b-orange">tanpa stok</span>`}</td>
+        <td class="num">${gl ? `<span class="muted" title="Baris GL tidak memakai stok">jasa</span>` : baru ? `<span class="badge b-orange" title="Belum ada di Navision">belum ada</span>` : stok == null ? dash : stok > 0 ? nf.format(stok) : `<span class="badge b-orange">tanpa stok</span>`}</td>
         <td class="num">${ed ? `<input class="gp-num qty" type="number" min="0" step="1" data-li="${i}" data-lk="qty" value="${l.qty}" aria-label="Qty baris ${i + 1}" />` : nf.format(l.qty)}</td>
         <td class="num">${ed ? `<input class="gp-num price${l.harga_jual ? "" : " need"}" type="number" min="0" step="1" data-li="${i}" data-lk="harga_jual" value="${l.harga_jual ? (isIncl() ? Math.round(l.harga_jual * ppnF()) : +(+l.harga_jual).toFixed(2)) : 0}" aria-label="Harga jual baris ${i + 1} ${isIncl() ? "include" : "exclude"} PPN" />
           ${l.harga_jual ? `<span class="gp-ppn-hint">${isIncl() ? `= DPP ${rp(l.harga_jual)}` : `incl PPN ${rp(l.harga_jual * ppnF())}`}</span>` : ""}` : rp(l.harga_jual)}</td>
@@ -1057,7 +1075,8 @@
       const meta = `${+it.stok > 0 ? `stok ${nf.format(it.stok)}` : "tanpa stok"}${see ? ` · HPP ${ac ? `${rp(ac.hpp)}${ac.src !== "uc" ? ` (${ac.src === "avg" ? "avg ledger" : "rata-rata stok"})` : ""}` : "isi manual"}` : ""}`;
       return `<li><button type="button" role="option" data-sno="${esc(it.no)}" class="${i === sAct ? "act" : ""}"><span class="sd">${esc(it.search_desc || it.no)}</span><span class="ds">${esc(it.deskripsi || "")}</span><span class="mt">${meta}</span></button></li>`;
     }).join("") : `<li class="empty">${st.items.length ? "Tidak ada barang yang cocok." : "Data item belum diunggah Tim Admin."}</li>`;
-    ul.innerHTML += `<li><button type="button" class="gp-sugg-gl" data-sgl="${esc(q)}"><span class="sd">➕ Tambah sebagai baris GL</span><span class="ds">“${esc(q)}” — jasa / non-item, harga &amp; HPP diisi manual</span></button></li>`;
+    if (F?.swap == null) ul.innerHTML += `<li><button type="button" class="gp-sugg-gl" data-sgl="${esc(q)}"><span class="sd">➕ Tambah sebagai baris GL</span><span class="ds">“${esc(q)}” — jasa / non-item, harga &amp; HPP diisi manual</span></button></li>
+      <li><button type="button" class="gp-sugg-gl gp-sugg-baru" data-sbaru="${esc(q)}"><span class="sd">🆕 Tambah sebagai item baru</span><span class="ds">“${esc(q)}” — barang belum ada di Navision, HPP diisi manual</span></button></li>`;
     ul.hidden = false; inp.setAttribute("aria-expanded", "true");
   }
   function addGL(desc = "") {
@@ -1068,7 +1087,36 @@
     const el = desc ? $$("#gpfLines input.price") : $$("#gpfLines input.gp-gldesc");
     el[el.length - 1]?.focus();
   }
+  function addBaru(desc = "") {
+    readHeaderFields();
+    F.lines.push({ item_no: BARU_NO, search_desc: desc, deskripsi: "", qty: 1, harga_jual: 0, kat_berat: null, note: "", hpp: null, manual: true, src: "manual" });
+    const inp = $("#gpfSearch"); if (inp) inp.value = ""; const ul = $("#gpfSugg"); if (ul) ul.hidden = true;
+    renderLines();
+    const el = $$("#gpfLines input.gp-gldet"); el[el.length - 1]?.focus();
+  }
+  // ganti baris item baru ke No. Item asli (setelah terdaftar di Navision / item list)
+  function startSwap(i) {
+    F.swap = i;
+    const l = F.lines[i], bar = $("#gpfSwap"), inp = $("#gpfSearch");
+    if (bar) { bar.hidden = false; bar.innerHTML = `🔄 Pilih No. Item pengganti untuk baris ${i + 1} <b>${esc(l.search_desc || "")}</b> dari pencarian di atas. <button type="button" class="btn light sm" data-swapbatal>Batal</button>`; }
+    if (inp) { inp.value = l.search_desc || ""; inp.focus(); sAct = 0; renderSugg(); }
+  }
+  function endSwap() { F.swap = null; const bar = $("#gpfSwap"); if (bar) { bar.hidden = true; bar.innerHTML = ""; } }
+  function swapItem(i, no) {
+    const it = st.itemMap.get(no), l = F.lines[i]; if (!it || !l) return;
+    readHeaderFields();
+    const ac = seeHpp() ? acuanOf(no) : null;
+    let hpp = l.hpp, manual = l.manual, src = l.src;
+    if (ac && (l.hpp == null || confirm(`Pakai HPP estimate dari item list (${rp(ac.hpp)}) untuk ${it.search_desc || no}?\n\nOK = pakai HPP item list · Batal = tetap HPP manual ${rp(l.hpp)}`))) { hpp = ac.hpp; manual = ac.src !== "uc"; src = ac.src; }
+    F.lines[i] = { ...l, item_no: it.no, search_desc: it.search_desc, deskripsi: it.deskripsi, kat_berat: l.kat_berat ?? it.kat_berat, hpp, manual, src,
+      note: [l.note, `ex item baru: ${l.search_desc}`].filter(Boolean).join(" · ").slice(0, 200) };
+    endSwap();
+    const inp = $("#gpfSearch"); if (inp) inp.value = ""; const ul = $("#gpfSugg"); if (ul) ul.hidden = true;
+    renderLines();
+    toast(`Baris ${i + 1} diganti ke ${it.no}. Simpan GP untuk menyimpan revisinya.`);
+  }
   function addItem(no) {
+    if (F.swap != null) return swapItem(F.swap, no);
     const it = st.itemMap.get(no); if (!it) return;
     readHeaderFields();
     const ac = seeHpp() ? acuanOf(no) : null;
@@ -1090,9 +1138,16 @@
   });
   $("#gpForm").addEventListener("mousedown", (e) => {
     const b = e.target.closest("[data-sno]"); if (b) { e.preventDefault(); addItem(b.dataset.sno); return; }
-    const g = e.target.closest("[data-sgl]"); if (g) { e.preventDefault(); addGL(g.dataset.sgl); }
+    const g = e.target.closest("[data-sgl]"); if (g) { e.preventDefault(); addGL(g.dataset.sgl); return; }
+    const n = e.target.closest("[data-sbaru]"); if (n) { e.preventDefault(); addBaru(n.dataset.sbaru); }
   });
-  $("#gpForm").addEventListener("click", (e) => { if (e.target.closest("[data-addgl]")) addGL(); });
+  $("#gpForm").addEventListener("click", (e) => {
+    if (e.target.closest("[data-addgl]")) return addGL();
+    if (e.target.closest("[data-addbaru]")) return addBaru();
+    if (e.target.closest("[data-swapbatal]")) { endSwap(); const inp = $("#gpfSearch"); if (inp) inp.value = ""; const ul = $("#gpfSugg"); if (ul) ul.hidden = true; return; }
+    const sw = e.target.closest("[data-lswap]");
+    if (sw) { const i = +sw.dataset.lswap; return sw.dataset.sno2 ? swapItem(i, sw.dataset.sno2) : startSwap(i); }
+  });
   $("#gpForm").addEventListener("focusout", (e) => { if (e.target.id === "gpfSearch") setTimeout(() => { const ul = $("#gpfSugg"); if (ul) ul.hidden = true; }, 150); });
 
   // ---------- Simpan & aksi ----------
@@ -1112,6 +1167,8 @@
     if (!F.lines.length && (ajukan || andCetak)) { goTab("barang"); return fmsg("Tambahkan minimal 1 barang."); }
     F.lines.forEach((l) => { if (isGL(l)) { l.search_desc = (l.search_desc || "").trim(); l.deskripsi = (l.deskripsi || "").trim(); l.kat_berat = null; } });
     if (F.lines.some((l) => isGL(l) && !l.search_desc)) { goTab("barang"); return fmsg("Isi deskripsi untuk setiap baris GL (mis. Jasa konfigurasi)."); }
+    F.lines.forEach((l) => { if (isBaru(l)) { l.search_desc = (l.search_desc || "").trim(); l.deskripsi = (l.deskripsi || "").trim(); } });
+    if (F.lines.some((l) => isBaru(l) && !l.search_desc)) { goTab("barang"); return fmsg("Isi Search Desc / tipe untuk setiap item baru."); }
     if (ajukan && F.lines.some((l) => !(+l.harga_jual > 0))) { goTab("barang"); return fmsg("Isi harga jual semua barang sebelum mengajukan."); }
     if (ajukan && !tanpaTtd && me()?.gp_peran === "pembuat" && !(await ttdLoad())) {
       TT.after = () => simpan({ ajukan: true });
