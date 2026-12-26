@@ -134,6 +134,18 @@
         td.classList.toggle("mc-empty", !td.textContent.trim() && !td.querySelector("input,button,img,svg"));
       });
     });
+    // baris total (tfoot) ikut jadi kartu: tiap angka diberi label kolomnya, sel "Total ..." jadi judul kartu
+    $$("tfoot tr", tbl).forEach((tr) => {
+      let i = 0;
+      [...tr.children].forEach((c) => {
+        const h = heads[i] ?? "", txt = c.textContent.trim();
+        i += c.colSpan || 1;
+        const isTitle = /^total\b/i.test(txt);
+        c.dataset.label = isTitle || c.colSpan > 1 ? "" : h;
+        c.dataset.mc = isTitle ? "title" : c.colSpan > 1 ? "wide" : "half";
+        c.classList.toggle("mc-empty", !txt);
+      });
+    });
   }
   const watched = new WeakSet();
   function cardTables() {
