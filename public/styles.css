@@ -1165,7 +1165,17 @@ table.gpx-f th { overflow: visible; text-overflow: clip; }
   table.mcard td.mc-empty { display: none; }
   table.mcard td .ell { white-space: normal; overflow: visible; display: block; }
   table.mcard td .clamp2 { -webkit-line-clamp: 3; }
-  .table-wrap:has(> table.mcard), .scroll:has(> table.mcard) { overflow: visible !important; }
+  .table-wrap:has(> table.mcard), .scroll:has(> table.mcard) { overflow: visible !important; max-height: none !important; }
+  table.mcard td::before, table.mcard tfoot th::before { white-space: normal; overflow-wrap: anywhere; }
+  /* baris total (tfoot) sebagai kartu ringkas di bawah daftar, tidak sticky */
+  table.mcard tfoot { display: block; margin-top: 8px; }
+  table.mcard tfoot tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--blue); border-radius: 10px; background: #f8f9fb; }
+  table.mcard tfoot th { position: static; display: block; padding: 0 !important; border: 0 !important; background: transparent; min-width: 0; text-align: left !important; white-space: normal; color: var(--ink); font-size: 12px; font-weight: 700; }
+  table.mcard tfoot th::before { content: attr(data-label); display: block; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin-bottom: 1px; }
+  table.mcard tfoot th[data-label=""]::before { display: none; }
+  table.mcard tfoot th[data-mc="title"], table.mcard tfoot th[data-mc="wide"] { grid-column: 1 / -1; }
+  table.mcard tfoot th[data-mc="title"] { font-size: 13.5px; }
+  table.mcard tfoot th.mc-empty { display: none; }
   table.mcard .acts { gap: 8px; }
   table.mcard .acts .act { width: 36px; height: 36px; }
 }
